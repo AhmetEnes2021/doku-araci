@@ -2,7 +2,8 @@
 
 Akış:
   el maskesi (el_maskesi.py) -> en büyük kontur -> convex hull
-  -> convexity defects (parmak araları) -> parmak sayısı -> jest
+  -> convexity defects (parmak araları) -> parmak sayısı
+  -> (tek parmaksa) ağırlık merkezine göre parmağın yönü -> jest
   -> son 7 karenin en sık jesti ile titremeyi azalt
 
 Çalıştır:  python jest.py   (test modu: kontur, hull, parmak sayısı ve jest çizilir)
@@ -12,6 +13,7 @@ import math
 from collections import Counter, deque
 
 import cv2
+import numpy as np
 
 from el_maskesi import (ROI, VARSAYILAN_ALT, VARSAYILAN_UST, arka_plan_kaydet, ayar_paneli,
                         maske_uret, slider_oku, slider_penceresi)
@@ -30,11 +32,15 @@ MAX_ACI = 90
 # Yumruk dolgun bir şekildir (oran 1'e yakın), tek parmak kalkınca yanlarda boşluk oluşur.
 YUMRUK_DOLULUK = 0.9
 
+# Tek parmağın yönü: ağırlık merkezinden parmak ucuna giden ok dikeyden bu açıdan
+# (derece) fazla yatmışsa parmak yana bakıyordur (SAG/SOL). Daha azsa yukarı bakıyordur (YOK).
+YON_ACISI = 30
+
 # Titremeyi azaltmak için bakılan son kare sayısı
 PENCERE = 7
 
-# Parmak sayısı -> jest adı (tabloda olmayanlar "YOK")
-JESTLER = {0: "DUR", 1: "SOL", 2: "SAG", 5: "ZIPLA"}
+# Parmak sayısı -> jest adı. 1 parmak tabloda yok, onun jesti parmağın yönünden gelir.
+JESTLER = {0: "DUR", 5: "ZIPLA"}
 
 
 def en_buyuk_kontur(maske):
@@ -110,8 +116,54 @@ def el_analiz(maske):
     return parmak, kontur, dipler
 
 
-def jest_bul(parmak):
-    """Parmak sayısını jest adına çevirir (el yoksa veya tabloda yoksa YOK)."""
+def parmak_yonu(kontur):
+    """Tek (veya 2 sayılan) parmak açıkken parmağın yönünü bulur: (yon, merkez, uc).
+
+    yon: "SAG", "SOL" veya None (parmak yukarı bakıyorsa).
+    """
+    # 1) Ağırlık merkezi: görüntü momentlerinden hesaplanır (cx = m10/m00, cy = m01/m00).
+    #    Elin kütlesi avuçta olduğu için merkez avucun ortasına düşer.
+    momentler = cv2.moments(kontur)
+    if momentler["m00"] == 0:
+        return None, None, None
+    cx = momentler["m10"] / momentler["m00"]
+    cy = momentler["m01"] / momentler["m00"]
+
+    # 2) Parmak ucu: merkezin ÜSTÜNDE kalan kontur noktalarından merkeze en uzak olanı.
+    #    Alttakileri almıyoruz, çünkü bilek kutunun altına kadar uzanır ve en uzak nokta orası çıkar.
+    noktalar = kontur.reshape(-1, 2)
+    ustteki = noktalar[noktalar[:, 1] < cy]
+    if len(ustteki) == 0:
+        return None, None, None
+    uzakliklar = (ustteki[:, 0] - cx) ** 2 + (ustteki[:, 1] - cy) ** 2
+    uc = ustteki[np.argmax(uzakliklar)]
+
+    # 3) Yön: merkezden uca giden okun dikeyle yaptığı açı (atan2 ile).
+    #    Ok yeterince yatmışsa uç hangi taraftaysa o yön. Uç merkezin üstünde
+    #    olduğu için dikey_fark her zaman pozitiftir.
+    #    Görüntü aynalandığı için ekranın sağı kullanıcının da sağıdır.
+    yatay_fark = uc[0] - cx
+    dikey_fark = cy - uc[1]
+    dikeyle_aci = math.degrees(math.atan2(abs(yatay_fark), dikey_fark))
+    if dikeyle_aci < YON_ACISI:
+        yon = None
+    elif yatay_fark > 0:
+        yon = "SAG"
+    else:
+        yon = "SOL"
+    return yon, (int(cx), int(cy)), (int(uc[0]), int(uc[1]))
+
+
+def jest_bul(parmak, yon=None):
+    """Parmak sayısı ve yönden jest adını bulur.
+
+    0 parmak -> DUR, 5 parmak -> ZIPLA, 1-2 parmak -> parmağın baktığı yön (SOL/SAG).
+    2 de dahil: yumruktan yana açılan başparmak ile yumruk arasındaki dar açı
+    bazen parmak arası sayılır ve tek başparmak 2 parmak görünür.
+    El yoksa, parmak yukarı bakıyorsa veya 3-4 parmaksa -> YOK.
+    """
+    if parmak in (1, 2):
+        return yon if yon else "YOK"
     return JESTLER.get(parmak, "YOK")
 
 
@@ -125,14 +177,18 @@ def jest_yumusat(gecmis, jest):
     return Counter(gecmis).most_common(1)[0][0]
 
 
-def ciz(goruntu, kontur, dipler):
-    """Konturu (yeşil), hull'u (mavi) ve parmak aralarını (kırmızı) çizer."""
+def ciz(goruntu, kontur, dipler, merkez=None, uc=None):
+    """Konturu (yeşil), hull'u (mavi), parmak aralarını (kırmızı) ve
+    tek parmak varsa merkezden parmak ucuna yön okunu (sarı) çizer."""
     if kontur is None:
         return
     cv2.drawContours(goruntu, [kontur], -1, (0, 255, 0), 2)
     cv2.drawContours(goruntu, [cv2.convexHull(kontur)], -1, (255, 0, 0), 2)
     for dip in dipler:
         cv2.circle(goruntu, (int(dip[0]), int(dip[1])), 6, (0, 0, 255), -1)
+    if merkez is not None:
+        cv2.circle(goruntu, merkez, 6, (0, 255, 255), -1)
+        cv2.arrowedLine(goruntu, merkez, uc, (0, 255, 255), 2, tipLength=0.2)
 
 
 def main():
@@ -161,12 +217,13 @@ def main():
         temiz_roi = roi.copy()  # çizimlerden önceki hali; B'ye basılınca arka plan bu olur
         maske = maske_uret(roi, alt, ust, arka_plan)
 
-        # 2. günün adımları: kontur -> parmak sayısı -> jest -> yumuşatma
+        # 2. günün adımları: kontur -> parmak sayısı -> (tek parmaksa) yön -> jest -> yumuşatma
         parmak, kontur, dipler = el_analiz(maske)
-        jest = jest_yumusat(gecmis, jest_bul(parmak))
+        yon, merkez, uc = parmak_yonu(kontur) if parmak in (1, 2) else (None, None, None)
+        jest = jest_yumusat(gecmis, jest_bul(parmak, yon))
 
         # Çizim: roi, karenin bir parçası (view) olduğu için doğrudan kareye çizilir
-        ciz(roi, kontur, dipler)
+        ciz(roi, kontur, dipler, merkez, uc)
         cv2.rectangle(kare, (x, y), (x + w, y + h), (0, 255, 0), 2)
         parmak_yazi = "-" if parmak is None else str(parmak)
         cv2.putText(kare, f"Parmak: {parmak_yazi}", (10, 30),
