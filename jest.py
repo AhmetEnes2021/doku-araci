@@ -6,14 +6,15 @@ Akış:
   -> son 7 karenin en sık jesti ile titremeyi azalt
 
 Çalıştır:  python jest.py   (test modu: kontur, hull, parmak sayısı ve jest çizilir)
-Çıkış:     q veya ESC
+Tuşlar:    b = arka planı kaydet (elin kutuda DEĞİLKEN bas), q veya ESC = çıkış
 """
 import math
 from collections import Counter, deque
 
 import cv2
 
-from el_maskesi import ROI, maske_uret, slider_oku, slider_penceresi
+from el_maskesi import (ROI, VARSAYILAN_ALT, VARSAYILAN_UST, arka_plan_kaydet, ayar_paneli,
+                        maske_uret, slider_oku, slider_penceresi)
 
 # Kontur, maske alanının en az bu kadarını kaplamıyorsa "el yok" sayılır.
 # Oran kullanıyoruz ki farklı çözünürlükte (oyunda 320x240) de çalışsın.
@@ -143,6 +144,8 @@ def main():
     kamera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
 
     slider_penceresi()
+    alt, ust = VARSAYILAN_ALT, VARSAYILAN_UST
+    arka_plan = None  # B tuşuna basılana kadar sadece ten rengine bakılır
     x, y, w, h = ROI
     gecmis = deque(maxlen=PENCERE)
 
@@ -152,10 +155,11 @@ def main():
             break
         kare = cv2.flip(kare, 1)
 
-        # 1. günün adımları: ROI -> maske
+        # 1. günün adımları: ROI -> maske (arka plan kayıtlıysa farkı da kullanılır)
         alt, ust = slider_oku()
         roi = kare[y:y + h, x:x + w]
-        maske = maske_uret(roi, alt, ust)
+        temiz_roi = roi.copy()  # çizimlerden önceki hali; B'ye basılınca arka plan bu olur
+        maske = maske_uret(roi, alt, ust, arka_plan)
 
         # 2. günün adımları: kontur -> parmak sayısı -> jest -> yumuşatma
         parmak, kontur, dipler = el_analiz(maske)
@@ -171,13 +175,21 @@ def main():
                     cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
         cv2.imshow("Kamera", kare)
         cv2.imshow("El maskesi", maske)
+        ayar_paneli(alt, ust, maske, arka_plan is not None)
 
+        tus = cv2.waitKey(1) & 0xFF
+        # b: kutunun şu anki (boş) halini arka plan olarak kaydet
+        if tus == ord("b"):
+            arka_plan = arka_plan_kaydet(temiz_roi)
+            gecmis.clear()  # eski maskeyle bulunan jestler yeni sonucu etkilemesin
         # q veya ESC (27) basılırsa çık
-        if (cv2.waitKey(1) & 0xFF) in (ord("q"), 27):
+        if tus in (ord("q"), 27):
             break
 
     kamera.release()
     cv2.destroyAllWindows()
+    # Ayarlar kaydedilmediği için son değerleri yaz; iyi çalışanlar varsayılan yapılabilir
+    print(f"Son ayarlar: VARSAYILAN_ALT = {alt}, VARSAYILAN_UST = {ust}")
 
 
 if __name__ == "__main__":

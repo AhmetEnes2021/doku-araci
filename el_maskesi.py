@@ -2,10 +2,11 @@
 
 Akış:
   kare al -> aynala -> ROI kes -> bulanıklaştır -> HSV'ye çevir
-  -> ten rengi eşikle -> morfoloji ile temizle -> maskeyi göster
+  -> ten rengi eşikle -> (varsa) arka plandan farkla VE'le
+  -> morfoloji ile temizle -> maskeyi göster
 
 Çalıştır:  python el_maskesi.py
-Çıkış:     q veya ESC
+Tuşlar:    b = arka planı kaydet (elin kutuda DEĞİLKEN bas), q veya ESC = çıkış
 """
 import cv2
 import numpy as np
@@ -17,9 +18,23 @@ VARSAYILAN_UST = (25, 255, 255)
 # Elin konacağı kutu (sağ üst): x, y, genişlik, yükseklik
 ROI = (330, 40, 280, 280)
 
+# Arka plan çıkarma eşiği: bir piksel kayıtlı arka plandan en az bu kadar
+# (herhangi bir renk kanalında, 0-255) farklıysa "değişmiş, el olabilir" sayılır.
+# Çok düşük olursa kamera gürültüsü, çok yüksek olursa elin kendisi elenir.
+FARK_ESIGI = 30
 
-def maske_uret(roi_bgr, alt, ust):
-    """ROI görüntüsünden el maskesi (0/255) üretir."""
+
+def arka_plan_kaydet(roi_bgr):
+    """Boş kutunun görüntüsünü, maske_uret ile aynı bulanıklıkta arka plan olarak saklar."""
+    return cv2.GaussianBlur(roi_bgr, (7, 7), 0)
+
+
+def maske_uret(roi_bgr, alt, ust, arka_plan=None):
+    """ROI görüntüsünden el maskesi (0/255) üretir.
+
+    arka_plan verilirse sadece hem ten renginde hem de arka plandan farklı
+    olan pikseller el sayılır (kahverengi kapı gibi ten rengi nesneler elenir).
+    """
     # 1) Gürültüyü azalt: küçük parlama ve tanecikler eşiklemeyi bozmasın
     bulanik = cv2.GaussianBlur(roi_bgr, (7, 7), 0)
 
@@ -29,28 +44,94 @@ def maske_uret(roi_bgr, alt, ust):
     # 3) Eşikleme: HSV aralığındaki pikseller 255 (el), diğerleri 0
     maske = cv2.inRange(hsv, np.array(alt), np.array(ust))
 
-    # 4) Morfoloji: açma küçük beyaz lekeleri siler, kapama el içindeki delikleri doldurur
+    # 4) Arka plan çıkarma: kayıtlı boş kutuyla aradaki farkı al (absdiff).
+    #    Üç renk kanalının en büyük farkına bakıyoruz; el arka plandan sadece
+    #    renkte de, sadece parlaklıkta da farklı olsa yakalanır.
+    #    Ten maskesi VE fark maskesi: kapı ten rengindedir ama yerinden oynamadığı için elenir.
+    if arka_plan is not None:
+        fark = cv2.absdiff(bulanik, arka_plan).max(axis=2)
+        _, degisen = cv2.threshold(fark, FARK_ESIGI, 255, cv2.THRESH_BINARY)
+        maske = cv2.bitwise_and(maske, degisen)
+
+    # 5) Morfoloji: açma küçük beyaz lekeleri siler, kapama el içindeki delikleri doldurur
     cekirdek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
     maske = cv2.morphologyEx(maske, cv2.MORPH_OPEN, cekirdek, iterations=2)
     maske = cv2.morphologyEx(maske, cv2.MORPH_CLOSE, cekirdek, iterations=2)
     return maske
 
 
+# Slider'lar: (pencerede görünen ad, varsayılan değer, en büyük değer).
+# HSV'nin her kanalı için bir min, bir max var; aralığın içindeki pikseller el sayılır.
+# OpenCV pencereleri Türkçe karakter gösteremediği için adlar ASCII yazıldı.
+SLIDERLAR = [
+    ("Renk min", VARSAYILAN_ALT[0], 179),       # H: renk tonu (OpenCV'de 0-179)
+    ("Renk max", VARSAYILAN_UST[0], 179),
+    ("Doygunluk min", VARSAYILAN_ALT[1], 255),  # S: rengin canlılığı
+    ("Doygunluk max", VARSAYILAN_UST[1], 255),
+    ("Parlaklik min", VARSAYILAN_ALT[2], 255),  # V: ışık miktarı
+    ("Parlaklik max", VARSAYILAN_UST[2], 255),
+]
+
+# Yardım panelinde yazı renkleri (BGR)
+BEYAZ, SARI, YESIL, KIRMIZI = (230, 230, 230), (0, 220, 255), (120, 255, 120), (80, 80, 255)
+
+
 def slider_penceresi():
-    """HSV değerlerini canlı ayarlamak için slider'lar."""
+    """HSV değerlerini canlı ayarlamak için slider'ları oluşturur."""
     cv2.namedWindow("Ayarlar")
-    degerler = [("H alt", VARSAYILAN_ALT[0], 179), ("S alt", VARSAYILAN_ALT[1], 255),
-                ("V alt", VARSAYILAN_ALT[2], 255), ("H ust", VARSAYILAN_UST[0], 179),
-                ("S ust", VARSAYILAN_UST[1], 255), ("V ust", VARSAYILAN_UST[2], 255)]
-    for ad, varsayilan, maksimum in degerler:
+    for ad, varsayilan, maksimum in SLIDERLAR:
         cv2.createTrackbar(ad, "Ayarlar", varsayilan, maksimum, lambda _: None)
 
 
 def slider_oku():
     """Slider'lardan güncel (alt, ust) HSV sınırlarını okur."""
     al = lambda ad: cv2.getTrackbarPos(ad, "Ayarlar")
-    return ((al("H alt"), al("S alt"), al("V alt")),
-            (al("H ust"), al("S ust"), al("V ust")))
+    return ((al("Renk min"), al("Doygunluk min"), al("Parlaklik min")),
+            (al("Renk max"), al("Doygunluk max"), al("Parlaklik max")))
+
+
+def ayar_paneli(alt, ust, maske, arka_plan_var=False):
+    """Ayarlar penceresinde, slider'ların altında açıklama ve güncel durumu gösterir."""
+    panel = np.full((380, 620, 3), 40, np.uint8)
+
+    # 1) Renk şeridi: her H değerinin hangi renge karşılık geldiğini gösterir.
+    #    Beyaz çerçeve, Renk min-max ile seçilen aralıktır (ten için kırmızı-turuncu bölge).
+    hsv_serit = np.zeros((1, 180, 3), np.uint8)
+    hsv_serit[0, :, 0] = np.arange(180)
+    hsv_serit[0, :, 1:] = 255
+    serit = cv2.resize(cv2.cvtColor(hsv_serit, cv2.COLOR_HSV2BGR), (540, 22),
+                       interpolation=cv2.INTER_NEAREST)
+    panel[10:32, 10:550] = serit
+    cv2.rectangle(panel, (10 + alt[0] * 3, 8), (10 + ust[0] * 3 + 2, 33), (255, 255, 255), 2)
+
+    # 2) Arka plan durumu: kayıtlı değilse kullanıcıya ne yapacağını söyle
+    if arka_plan_var:
+        arka_plan_satiri = ("Arka plan: KAYITLI (kamera/kapi oynarsa B ile yenile)", YESIL)
+    else:
+        arka_plan_satiri = ("Arka plan: YOK -> elini kutudan cek ve B'ye bas", KIRMIZI)
+
+    # 3) Açıklama satırları: her slider ne işe yarar, hangi sorunda hangisi oynatılır
+    beyaz_oran = 100 * cv2.countNonZero(maske) / maske.size
+    satirlar = [
+        ("Ustteki serit: renk tonlari. Beyaz cerceve = secili Renk araligi", BEYAZ),
+        ("HEDEF: 'El maskesi'nde el BEYAZ, arka plan SIYAH olsun", SARI),
+        ("Renk (H): renk tonu. Ten rengi genelde 0-25 arasidir", BEYAZ),
+        ("Doygunluk (S): rengin canliligi. Beyaz/gri duvar dusuktur", BEYAZ),
+        ("Parlaklik (V): isik miktari. Golgede kalan yerler dusuktur", BEYAZ),
+        ("SORUN  ->  COZUM", SARI),
+        ("Kapi, dolap gibi ten rengi esyalar beyaz -> elini cek, B'ye bas", BEYAZ),
+        ("Arka plan da beyaz -> Doygunluk min'i ARTIR", BEYAZ),
+        ("Parmak kopuk veya elde delik -> Parlaklik min, Doygunluk min AZALT", BEYAZ),
+        ("Yuz da beyaz -> yuzunu kutudan cikar veya Renk max'i AZALT", BEYAZ),
+        arka_plan_satiri,
+        (f"Simdi: Renk {alt[0]}-{ust[0]}  Doygunluk {alt[1]}-{ust[1]}  "
+         f"Parlaklik {alt[2]}-{ust[2]}", YESIL),
+        (f"Maskede beyaz alan: %{beyaz_oran:.0f}   (cikista ayarlar konsola yazilir)", YESIL),
+    ]
+    for i, (yazi, renk) in enumerate(satirlar):
+        cv2.putText(panel, yazi, (10, 58 + i * 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, renk, 1,
+                    cv2.LINE_AA)
+    cv2.imshow("Ayarlar", panel)
 
 
 def main():
@@ -62,6 +143,8 @@ def main():
     kamera.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
 
     slider_penceresi()
+    alt, ust = VARSAYILAN_ALT, VARSAYILAN_UST
+    arka_plan = None  # B tuşuna basılana kadar sadece ten rengine bakılır
     x, y, w, h = ROI
 
     while True:
@@ -71,21 +154,29 @@ def main():
         kare = cv2.flip(kare, 1)  # ayna etkisi: sağa götürünce ekranda da sağa gider
 
         alt, ust = slider_oku()
-        roi = kare[y:y + h, x:x + w]
-        maske = maske_uret(roi, alt, ust)
+        # copy: kutu çerçevesi kareye çizilince ROI'ye bulaşmasın (arka plan temiz kaydedilsin)
+        roi = kare[y:y + h, x:x + w].copy()
+        maske = maske_uret(roi, alt, ust, arka_plan)
 
         cv2.rectangle(kare, (x, y), (x + w, y + h), (0, 255, 0), 2)
         cv2.putText(kare, "Elini kutuya koy", (x, y - 10),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 2)
         cv2.imshow("Kamera", kare)
         cv2.imshow("El maskesi", maske)
+        ayar_paneli(alt, ust, maske, arka_plan is not None)
 
+        tus = cv2.waitKey(1) & 0xFF
+        # b: kutunun şu anki (boş) halini arka plan olarak kaydet
+        if tus == ord("b"):
+            arka_plan = arka_plan_kaydet(roi)
         # q veya ESC (27) basılırsa çık
-        if (cv2.waitKey(1) & 0xFF) in (ord("q"), 27):
+        if tus in (ord("q"), 27):
             break
 
     kamera.release()
     cv2.destroyAllWindows()
+    # Ayarlar kaydedilmediği için son değerleri yaz; iyi çalışanlar varsayılan yapılabilir
+    print(f"Son ayarlar: VARSAYILAN_ALT = {alt}, VARSAYILAN_UST = {ust}")
 
 
 if __name__ == "__main__":
