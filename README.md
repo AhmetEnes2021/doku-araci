@@ -1,16 +1,29 @@
 # El Jestleriyle Oyun Kontrolü
 
-Dijital Görüntü Çözümleme dersi final projesi. Kameradan el jestlerini tanıyıp basit bir oyundaki karakteri kontrol eder.
+Dijital Görüntü Çözümleme dersi final projesi. Kameradan el jestleri tanınır ve basit bir pygame oyunundaki karakter bu jestlerle kontrol edilir. Oyunda sağdan gelen ve yukarıdan düşen engellerden kaçılır; skor, hayatta kalınan süredir.
+
+Kullanılanlar: Python, OpenCV (kamera ve görüntü işleme), NumPy, pygame-ce (oyun).
 
 ## Kurulum
 ```
 pip install -r requirements.txt
 ```
+Not: Orijinal `pygame` paketinin Python 3.14 için hazır sürümü olmadığından, aynı API'yi sunan topluluk sürümü `pygame-ce` kullanılır. Kodda yine `import pygame` yazılır.
 
-## Durum
-- [x] 1. gün: Kamera ve ten rengi segmentasyonu (`el_maskesi.py`)
-- [x] 2. gün: Kontur ve parmak sayma, jest tanıma (`jest.py`)
-- [ ] 3. gün: pygame oyunu ve jestle kontrol
+## Nasıl çalıştırılır
+| Komut | Ne açılır |
+|---|---|
+| `python oyun.py` | Oyun (jest veya klavye ile) |
+| `python jest.py` | Jest tanıma test modu: kontur, hull, parmak sayısı ve jest çizilir |
+| `python el_maskesi.py` | El maskesi ayar aracı: HSV slider'ları ve açıklama paneli |
+
+Oyunda:
+1. Elin kameradaki yeşil kutuda **değilken** `B` tuşuna bas. Kutunun boş hali arka plan olarak kaydedilir.
+2. Elini kutuya koy ve jestlerle oyna. Sağ üst köşede kamera önizlemesi ve algılanan jest görünür.
+3. Çarpınca oyun biter. `R` ile yeniden başlanır, `ESC` ile çıkılır.
+4. Klavye yedeği: sol/sağ ok ile hareket, boşluk veya yukarı ok ile zıplama. Kamera yoksa oyun yine açılır, klavyeyle oynanır.
+
+İpuçları: yüzünü kutunun dışında tut (yüz de ten rengindedir ve hareket eder). Arka plan düz ve açık renkli olursa en iyi sonuç alınır. Maske iyi değilse önce `python el_maskesi.py` ile ayarlara bak.
 
 ## Jest tablosu
 | El hareketi | Jest | Oyundaki karşılığı |
@@ -23,17 +36,39 @@ pip install -r requirements.txt
 
 Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır).
 
-## 1. gün: El maskesi
+## Kullanılan görüntü işleme adımları
+1. **Ayna çevirme ve ROI:** kare yatay çevrilir, sadece elin konduğu kutu işlenir.
+2. **Gaussian bulanıklaştırma:** gürültü ve küçük parlamalar azaltılır.
+3. **BGR → HSV dönüşümü:** renk (H) parlaklıktan (V) ayrıldığı için ışık değişimine daha dayanıklıdır.
+4. **Eşikleme (`inRange`):** ten rengi aralığındaki pikseller beyaz yapılır.
+5. **Arka plan çıkarma (`absdiff` + eşik + `bitwise_and`):** ten rengindeki sabit eşyalar (kapı, dolap) elenir.
+6. **Morfolojik açma ve kapama:** küçük lekeler silinir, el içindeki delikler doldurulur.
+7. **Kontur bulma (`findContours`):** en büyük beyaz bölge el kabul edilir.
+8. **Convex hull ve convexity defects:** parmak araları bulunur. Açısı 90°'den küçük (kosinüs teoremi) ve yeterince derin girintiler sayılır.
+9. **Doluluk oranı (kontur alanı / hull alanı):** hiç parmak arası yoksa yumruk ile tek parmak ayrılır.
+10. **Görüntü momentleri (`moments`):** elin ağırlık merkezi bulunur. Merkezden parmak ucuna giden okun açısıyla yön (SOL/SAG) belirlenir.
+11. **Zamansal yumuşatma:** son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`), titreme azalır.
+
+## Ekran görüntüsü
+<!-- Oyunun ekran görüntüsünü buraya ekle: ![Oyun](ekran_goruntusu.png) -->
+*(Ekran görüntüsü eklenecek)*
+
+## Durum
+- [x] 1. gün: Kamera ve ten rengi segmentasyonu (`el_maskesi.py`)
+- [x] 2. gün: Kontur ve parmak sayma, jest tanıma (`jest.py`)
+- [x] 3. gün: pygame oyunu ve jestle kontrol (`oyun.py`)
+
+## Dosyalar ve ayrıntılar
+
+### `el_maskesi.py`: El maskesi (1. gün)
 `python el_maskesi.py` ile çalışır.
 1. Elin yeşil kutuda **değilken** `b` tuşuna bas: kutunun boş hali arka plan olarak kaydedilir.
 2. Elini kutuya koy. "Ayarlar" penceresindeki slider'larla (Renk, Doygunluk, Parlaklık min/max) maskede sadece el beyaz kalana kadar oynat. Pencerenin altındaki panel hangi sorunda hangi slider'ın oynatılacağını gösterir.
 3. `q` veya `ESC` ile çık. Son ayarlar konsola yazılır.
 
-İşlem sırası: ayna çevirme, ROI kesme, Gaussian bulanıklaştırma, BGR'den HSV'ye dönüşüm, eşikleme (`inRange`), arka plan çıkarma (`absdiff` + eşik, ten maskesiyle `bitwise_and`), morfolojik açma ve kapama.
-
 Neden arka plan çıkarma: kahverengi kapı ya da ahşap dolap gibi eşyalar ten rengiyle aynı renk aralığındadır, sadece renge bakınca el sanılırlar. Bu eşyalar hareket etmediği için kayıtlı boş kutudan farkları sıfıra yakındır ve elenirler. Kamera veya arka plan değişirse `b` ile yeniden kaydedilmelidir.
 
-## 2. gün: Jest tanıma
+### `jest.py`: Jest tanıma (2. gün)
 `python jest.py` ile test modu açılır (önce elin kutuda değilken `b`'ye bas). Ekranda yeşil kontur, mavi convex hull, kırmızı noktalarla parmak araları, sarı okla parmağın yönü, parmak sayısı ve jest adı görünür. Maske, `el_maskesi.py`'deki `maske_uret` fonksiyonuyla üretilir.
 
 İşlem sırası:
@@ -43,3 +78,13 @@ Neden arka plan çıkarma: kahverengi kapı ya da ahşap dolap gibi eşyalar ten
 4. Hiç girinti yoksa doluluk oranına (kontur alanı / hull alanı) bakılır: 0,9'dan büyükse yumruk (0), değilse tek parmak (1).
 5. 1 veya 2 parmak varsa yön bulunur. Elin ağırlık merkezi görüntü momentleriyle (`cv2.moments`) hesaplanır. Merkezin üstündeki en uzak kontur noktası parmak ucu kabul edilir. Merkezden uca giden ok dikeyden 30°'den fazla yatmışsa, uç hangi taraftaysa o yön (SOL/SAG) seçilir. 2 parmak da dahil, çünkü yumruktan yana açılan başparmak ile yumruk arasındaki dar açı bazen parmak arası sayılır.
 6. Titremeyi azaltmak için son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`).
+
+### `oyun.py`: Oyun (3. gün)
+Kamera ve oyun aynı döngüde çalışır. Her karede sırasıyla:
+1. Kameradan kare alınır ve 320x240'a küçültülür; görüntü işleme hızlı olsun, oyun takılmasın diye.
+2. `el_maskesi.py` ve `jest.py` fonksiyonlarıyla jest bulunur.
+3. Jest komuta çevrilir: SOL/SAG yatay hareket, ZIPLA zıplama, DUR/YOK sabit kalma. Basılı bir ok tuşu ya da boşluk varsa jestin yerine geçer.
+4. Oyuncu hareket ettirilir (yerçekimi, zıplama), engeller ilerletilir, çarpışma kontrol edilir (`colliderect`).
+5. Sahne, skor, kamera önizlemesi ve jest yazısı çizilir.
+
+Engeller zamanla hızlanır ve sıklaşır. Kamera karanlıkta 30 FPS veremezse oyunun yavaşlamaması için hareketler geçen süreyle ölçeklenir.
