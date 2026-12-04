@@ -42,11 +42,11 @@ Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır)
 3. **BGR → HSV dönüşümü:** renk (H) parlaklıktan (V) ayrıldığı için ışık değişimine daha dayanıklıdır.
 4. **Eşikleme (`inRange`):** ten rengi aralığındaki pikseller beyaz yapılır.
 5. **Arka plan çıkarma (`absdiff` + eşik + `bitwise_and`):** ten rengindeki sabit eşyalar (kapı, dolap) elenir.
-6. **Morfolojik açma ve kapama:** küçük lekeler silinir, el içindeki delikler doldurulur.
+6. **Morfolojik açma ve kapama:** küçük lekeler silinir, el içindeki delikler doldurulur. Çekirdek boyutu görüntüyle orantılıdır (büyük kutuda 5x5, oyunda 3x3).
 7. **Kontur bulma (`findContours`):** en büyük beyaz bölge el kabul edilir.
 8. **Convex hull ve convexity defects:** parmak araları bulunur. Açısı 90°'den küçük (kosinüs teoremi) ve yeterince derin girintiler sayılır.
 9. **Doluluk oranı (kontur alanı / hull alanı):** hiç parmak arası yoksa yumruk ile tek parmak ayrılır.
-10. **Görüntü momentleri (`moments`):** elin ağırlık merkezi bulunur. Merkezden parmak ucuna giden okun açısıyla yön (SOL/SAG) belirlenir.
+10. **Mesafe dönüşümü (`distanceTransform`):** avucun merkezi ve yarıçapı bulunur (avuca sığan en büyük daire). Parmak ucu merkezden yarıçapın 1,7 katından yakınsa uzanmış parmak yoktur, yumruk sayılır. Uzanmışsa merkezden uca giden okun açısıyla yön (SOL/SAG) belirlenir.
 11. **Zamansal yumuşatma:** son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`), titreme azalır.
 
 ## Ekran görüntüsü
@@ -76,7 +76,12 @@ Neden arka plan çıkarma: kahverengi kapı ya da ahşap dolap gibi eşyalar ten
 2. `convexHull` ile elin dışbükey zarfı, `convexityDefects` ile zarf ile kontur arasındaki girintiler (parmak araları) hesaplanır.
 3. Açısı 90°'den küçük (kosinüs teoremi) ve derinliği el yüksekliğinin %15'inden büyük olan girintiler sayılır. Parmak sayısı = girinti sayısı + 1.
 4. Hiç girinti yoksa doluluk oranına (kontur alanı / hull alanı) bakılır: 0,9'dan büyükse yumruk (0), değilse tek parmak (1).
-5. 1 veya 2 parmak varsa yön bulunur. Elin ağırlık merkezi görüntü momentleriyle (`cv2.moments`) hesaplanır. Merkezin üstündeki en uzak kontur noktası parmak ucu kabul edilir. Merkezden uca giden ok dikeyden 30°'den fazla yatmışsa, uç hangi taraftaysa o yön (SOL/SAG) seçilir. 2 parmak da dahil, çünkü yumruktan yana açılan başparmak ile yumruk arasındaki dar açı bazen parmak arası sayılır.
+5. 1 veya 2 parmak varsa yön bulunur:
+   - Avucun merkezi ve yarıçapı mesafe dönüşümüyle (`cv2.distanceTransform`) bulunur. En büyük değer avucun ortasıdır, o değer de avuca sığan en büyük dairenin yarıçapıdır. Ağırlık merkezi yerine bu kullanılır, çünkü kutuya giren bilek ve kol ağırlık merkezini aşağı çeker.
+   - Merkezin üstündeki en uzak kontur noktası parmak ucu kabul edilir.
+   - Uç, merkezden yarıçapın 1,7 katından yakınsa dışarı taşan bir parmak yoktur: bu bir yumruktur (DUR). Bilekli yumruk doluluk testini geçemeyip 1 parmak sayıldığında bu kontrol düzeltir.
+   - Uzanmışsa, merkezden uca giden ok dikeyden 30°'den fazla yatmışsa, uç hangi taraftaysa o yön (SOL/SAG) seçilir.
+   - 2 parmak da dahil, çünkü yumruktan yana açılan başparmak ile yumruk arasındaki dar açı bazen parmak arası sayılır.
 6. Titremeyi azaltmak için son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`).
 
 ### `oyun.py`: Oyun (3. gün)

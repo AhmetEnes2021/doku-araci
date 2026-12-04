@@ -18,7 +18,7 @@ from collections import deque
 import cv2
 import pygame
 
-from el_maskesi import VARSAYILAN_ALT, VARSAYILAN_UST, arka_plan_kaydet, maske_uret
+from el_maskesi import ROI, VARSAYILAN_ALT, VARSAYILAN_UST, arka_plan_kaydet, maske_uret
 from jest import PENCERE, ciz, el_analiz, jest_bul, jest_yumusat, parmak_yonu
 
 # --- Oyun ayarları ---
@@ -36,8 +36,9 @@ MAX_OLCEK = 3
 # --- Kamera ayarları ---
 # Küçük çözünürlük = görüntü işleme daha hızlı, oyun takılmaz.
 KAMERA_BOYUT = (320, 240)
-# El kutusu: 640x480 için kullanılan (330, 40, 280, 280) kutusunun yarısı
-KAMERA_ROI = (165, 20, 140, 140)
+# El kutusu: el_maskesi.py'deki 640x480 kutusunun yarısı (320x240 kare için).
+# Böylece kutu bir yerde değişince oyundaki de aynı oranda değişir.
+KAMERA_ROI = tuple(deger // 2 for deger in ROI)
 ONIZLEME_BOYUT = (200, 150)  # köşedeki kamera önizlemesinin ekrandaki boyutu
 
 # Renkler (RGB)

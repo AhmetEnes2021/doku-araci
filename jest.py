@@ -3,7 +3,7 @@
 Akış:
   el maskesi (el_maskesi.py) -> en büyük kontur -> convex hull
   -> convexity defects (parmak araları) -> parmak sayısı
-  -> (tek parmaksa) ağırlık merkezine göre parmağın yönü -> jest
+  -> (1-2 parmaksa) avuç merkezine göre parmak uzanmış mı, yönü ne -> jest
   -> son 7 karenin en sık jesti ile titremeyi azalt
 
 Çalıştır:  python jest.py   (test modu: kontur, hull, parmak sayısı ve jest çizilir)
@@ -32,7 +32,12 @@ MAX_ACI = 90
 # Yumruk dolgun bir şekildir (oran 1'e yakın), tek parmak kalkınca yanlarda boşluk oluşur.
 YUMRUK_DOLULUK = 0.9
 
-# Tek parmağın yönü: ağırlık merkezinden parmak ucuna giden ok dikeyden bu açıdan
+# Parmak gerçekten uzanmış mı: parmak ucu avuç merkezinden en az "avuç yarıçapı x 1,7"
+# uzakta olmalı. Yumrukta en uzak nokta yumruğun köşesidir ve bu orana ulaşmaz.
+# (Avuç yarıçapı = avucun içine sığan en büyük dairenin yarıçapı, mesafe dönüşümüyle bulunur.)
+PARMAK_UZUNLUK_ORANI = 1.7
+
+# Tek parmağın yönü: avuç merkezinden parmak ucuna giden ok dikeyden bu açıdan
 # (derece) fazla yatmışsa parmak yana bakıyordur (SAG/SOL). Daha azsa yukarı bakıyordur (YOK).
 YON_ACISI = 30
 
@@ -116,29 +121,51 @@ def el_analiz(maske):
     return parmak, kontur, dipler
 
 
-def parmak_yonu(kontur):
-    """Tek (veya 2 sayılan) parmak açıkken parmağın yönünü bulur: (yon, merkez, uc).
+def avuc_bul(kontur):
+    """Avucun merkezini ve yarıçapını döndürür: ((cx, cy), yaricap).
 
-    yon: "SAG", "SOL" veya None (parmak yukarı bakıyorsa).
+    Mesafe dönüşümü (distanceTransform), elin her pikseline en yakın kenara olan
+    uzaklığı yazar. En büyük değer avucun ortasındadır (parmaklar ve bilek incedir),
+    o değer de avucun içine sığan en büyük dairenin yarıçapıdır.
     """
-    # 1) Ağırlık merkezi: görüntü momentlerinden hesaplanır (cx = m10/m00, cy = m01/m00).
-    #    Elin kütlesi avuçta olduğu için merkez avucun ortasına düşer.
-    momentler = cv2.moments(kontur)
-    if momentler["m00"] == 0:
-        return None, None, None
-    cx = momentler["m10"] / momentler["m00"]
-    cy = momentler["m01"] / momentler["m00"]
+    # Sadece bu konturu içeren küçük bir maske çiz (başka lekeler karışmasın)
+    x, y, w, h = cv2.boundingRect(kontur)
+    el = np.zeros((h + 2, w + 2), np.uint8)
+    cv2.drawContours(el, [kontur - (x - 1, y - 1)], -1, 255, -1)
+
+    mesafe = cv2.distanceTransform(el, cv2.DIST_L2, 5)
+    _, yaricap, _, (mx, my) = cv2.minMaxLoc(mesafe)
+    return (mx + x - 1, my + y - 1), yaricap
+
+
+def parmak_yonu(kontur):
+    """1-2 parmak sayıldığında parmağın durumunu bulur: (yon, merkez, uc).
+
+    yon: "SAG", "SOL", "YUKARI" (yana bakmıyor) veya
+         "UZANMAMIS" (aslında uzanmış parmak yok, yumruk: bilek/kol yüzünden 1 sayılmış).
+    """
+    # 1) Avuç merkezi ve yarıçapı (mesafe dönüşümü). Ağırlık merkezinden daha iyi,
+    #    çünkü kutuya giren bilek/kol ağırlık merkezini aşağı çeker, avuç merkezini çekmez.
+    (cx, cy), yaricap = avuc_bul(kontur)
+    if yaricap == 0:
+        return "YUKARI", None, None
 
     # 2) Parmak ucu: merkezin ÜSTÜNDE kalan kontur noktalarından merkeze en uzak olanı.
     #    Alttakileri almıyoruz, çünkü bilek kutunun altına kadar uzanır ve en uzak nokta orası çıkar.
     noktalar = kontur.reshape(-1, 2)
     ustteki = noktalar[noktalar[:, 1] < cy]
     if len(ustteki) == 0:
-        return None, None, None
+        return "YUKARI", None, None
     uzakliklar = (ustteki[:, 0] - cx) ** 2 + (ustteki[:, 1] - cy) ** 2
     uc = ustteki[np.argmax(uzakliklar)]
+    merkez, uc_nokta = (int(cx), int(cy)), (int(uc[0]), int(uc[1]))
 
-    # 3) Yön: merkezden uca giden okun dikeyle yaptığı açı (atan2 ile).
+    # 3) Parmak gerçekten uzanmış mı? Uç, avuç yarıçapının 1,7 katından yakınsa
+    #    dışarı taşan bir parmak yoktur: bu bir yumruktur.
+    if math.sqrt(uzakliklar.max()) < PARMAK_UZUNLUK_ORANI * yaricap:
+        return "UZANMAMIS", merkez, uc_nokta
+
+    # 4) Yön: merkezden uca giden okun dikeyle yaptığı açı (atan2 ile).
     #    Ok yeterince yatmışsa uç hangi taraftaysa o yön. Uç merkezin üstünde
     #    olduğu için dikey_fark her zaman pozitiftir.
     #    Görüntü aynalandığı için ekranın sağı kullanıcının da sağıdır.
@@ -146,12 +173,12 @@ def parmak_yonu(kontur):
     dikey_fark = cy - uc[1]
     dikeyle_aci = math.degrees(math.atan2(abs(yatay_fark), dikey_fark))
     if dikeyle_aci < YON_ACISI:
-        yon = None
+        yon = "YUKARI"
     elif yatay_fark > 0:
         yon = "SAG"
     else:
         yon = "SOL"
-    return yon, (int(cx), int(cy)), (int(uc[0]), int(uc[1]))
+    return yon, merkez, uc_nokta
 
 
 def jest_bul(parmak, yon=None):
@@ -160,10 +187,13 @@ def jest_bul(parmak, yon=None):
     0 parmak -> DUR, 5 parmak -> ZIPLA, 1-2 parmak -> parmağın baktığı yön (SOL/SAG).
     2 de dahil: yumruktan yana açılan başparmak ile yumruk arasındaki dar açı
     bazen parmak arası sayılır ve tek başparmak 2 parmak görünür.
+    1-2 parmak sayılıp parmak aslında uzanmamışsa (yon = UZANMAMIS) -> yumruktur, DUR.
     El yoksa, parmak yukarı bakıyorsa veya 3-4 parmaksa -> YOK.
     """
     if parmak in (1, 2):
-        return yon if yon else "YOK"
+        if yon == "UZANMAMIS":
+            return "DUR"
+        return yon if yon in ("SOL", "SAG") else "YOK"
     return JESTLER.get(parmak, "YOK")
 
 
@@ -179,7 +209,7 @@ def jest_yumusat(gecmis, jest):
 
 def ciz(goruntu, kontur, dipler, merkez=None, uc=None):
     """Konturu (yeşil), hull'u (mavi), parmak aralarını (kırmızı) ve
-    tek parmak varsa merkezden parmak ucuna yön okunu (sarı) çizer."""
+    1-2 parmak varsa avuç merkezinden parmak ucuna yön okunu (sarı) çizer."""
     if kontur is None:
         return
     cv2.drawContours(goruntu, [kontur], -1, (0, 255, 0), 2)

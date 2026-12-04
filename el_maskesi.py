@@ -15,8 +15,9 @@ import numpy as np
 VARSAYILAN_ALT = (0, 40, 60)
 VARSAYILAN_UST = (25, 255, 255)
 
-# Elin konacağı kutu (sağ üst): x, y, genişlik, yükseklik
-ROI = (330, 40, 280, 280)
+# Elin konacağı kutu (640x480 karede, sağ tarafta): x, y, genişlik, yükseklik.
+# Büyük tutuldu ki el kameraya yakınken de sığsın; sağa yaslı ki ortadaki yüz girmesin.
+ROI = (300, 20, 330, 400)
 
 # Arka plan çıkarma eşiği: bir piksel kayıtlı arka plandan en az bu kadar
 # (herhangi bir renk kanalında, 0-255) farklıysa "değişmiş, el olabilir" sayılır.
@@ -53,8 +54,11 @@ def maske_uret(roi_bgr, alt, ust, arka_plan=None):
         _, degisen = cv2.threshold(fark, FARK_ESIGI, 255, cv2.THRESH_BINARY)
         maske = cv2.bitwise_and(maske, degisen)
 
-    # 5) Morfoloji: açma küçük beyaz lekeleri siler, kapama el içindeki delikleri doldurur
-    cekirdek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+    # 5) Morfoloji: açma küçük beyaz lekeleri siler, kapama el içindeki delikleri doldurur.
+    #    Çekirdek görüntü boyutuyla orantılı: 640x480 kutuda 5x5, oyunun 320x240 kutusunda 3x3.
+    #    Sabit büyük çekirdek küçük görüntüde ince parmakları siler, parmak aralarını kapatır.
+    boyut = 5 if min(roi_bgr.shape[:2]) >= 250 else 3
+    cekirdek = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (boyut, boyut))
     maske = cv2.morphologyEx(maske, cv2.MORPH_OPEN, cekirdek, iterations=2)
     maske = cv2.morphologyEx(maske, cv2.MORPH_CLOSE, cekirdek, iterations=2)
     return maske
