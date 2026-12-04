@@ -2,7 +2,7 @@
 
 Akış:
   kare al -> aynala -> ROI kes -> bulanıklaştır -> HSV'ye çevir
-  -> ten rengi (veya parlama) eşikle -> (varsa) arka plandan farkla VE'le
+  -> ten rengi (veya parlama) eşikle -> (varsa) pozlamayı dengele, arka plandan farkla VE'le
   -> morfoloji ile temizle -> maskeyi göster
 
 Çalıştır:  python el_maskesi.py
@@ -24,7 +24,8 @@ ROI = (300, 20, 330, 400)
 # Arka plan çıkarma eşiği: bir piksel kayıtlı arka plandan en az bu kadar
 # (herhangi bir renk kanalında, 0-255) farklıysa "değişmiş, el olabilir" sayılır.
 # Çok düşük olursa kamera gürültüsü, çok yüksek olursa elin kendisi elenir.
-FARK_ESIGI = 30
+# Pozlama dengeleme sayesinde düşük tutulabiliyor (gerçek kayıtlarla seçildi).
+FARK_ESIGI = 20
 
 # Parlama: ışığın doğrudan vurduğu deri (ör. başparmak eklemi) neredeyse beyaz görünür,
 # rengi (H) kaybolur ve ten eşiğine girmez. Bu yüzden "parlak ve renksiz" pikseller de
@@ -36,6 +37,24 @@ PARLAMA_V_MIN = 130   # parlaklık bundan yüksekse parlak
 def arka_plan_kaydet(roi_bgr):
     """Boş kutunun görüntüsünü, maske_uret ile aynı bulanıklıkta arka plan olarak saklar."""
     return cv2.GaussianBlur(roi_bgr, (7, 7), 0)
+
+
+def pozlama_dengele(bulanik, arka_plan, ten_maskesi):
+    """Kameranın otomatik parlaklık değişimini kayıtlı arka plana uygular.
+
+    Kamera ortam ışığına göre pozlamayı kendiliğinden değiştirir; arka plan kaydedildikten
+    sonra duvar birkaç saniyede 20 birim kararıp aydınlanabilir. Düzeltilmezse duvar
+    "arka plandan farklı" görünür ve el sanılır.
+    Ten rengi olmayan pikseller büyük ihtimalle arka plandır (duvar, dolap). Bu piksellerde
+    şimdiki kare ile arka plan arasındaki farkın ortancası (median) kameranın genel parlaklık
+    kaymasıdır. Ortanca kullanılır, çünkü araya karışan birkaç el pikselinden etkilenmez.
+    """
+    arka_plan_mi = ten_maskesi == 0
+    if np.count_nonzero(arka_plan_mi) < 100:   # neredeyse her yer ten rengiyse tüm kareye bak
+        arka_plan_mi[:] = True
+    kayma = np.median(bulanik[arka_plan_mi].astype(np.float32)
+                      - arka_plan[arka_plan_mi].astype(np.float32), axis=0)  # B, G, R kayması
+    return np.clip(arka_plan.astype(np.float32) + kayma, 0, 255).astype(np.uint8)
 
 
 def maske_uret(roi_bgr, alt, ust, arka_plan=None):
@@ -54,13 +73,15 @@ def maske_uret(roi_bgr, alt, ust, arka_plan=None):
     # 3) Eşikleme: HSV aralığındaki pikseller 255 (el), diğerleri 0
     maske = cv2.inRange(hsv, np.array(alt), np.array(ust))
 
-    # 4) Arka plan çıkarma: kayıtlı boş kutuyla aradaki farkı al (absdiff).
+    # 4) Arka plan çıkarma: önce kameranın parlaklık kaymasını arka plana uygula
+    #    (pozlama dengeleme), sonra kayıtlı boş kutuyla aradaki farkı al (absdiff).
     #    Üç renk kanalının en büyük farkına bakıyoruz; el arka plandan sadece
     #    renkte de, sadece parlaklıkta da farklı olsa yakalanır.
     #    Sonuç = (ten VEYA parlama) VE değişen:
     #    kapı ten rengindedir ama yerinden oynamadığı için elenir;
     #    ışık vurmuş deri ten rengi değildir ama parlak/renksiz ve yeni olduğu için eklenir.
     if arka_plan is not None:
+        arka_plan = pozlama_dengele(bulanik, arka_plan, maske)
         fark = cv2.absdiff(bulanik, arka_plan).max(axis=2)
         _, degisen = cv2.threshold(fark, FARK_ESIGI, 255, cv2.THRESH_BINARY)
         parlama = cv2.inRange(hsv, np.array((0, 0, PARLAMA_V_MIN)),
