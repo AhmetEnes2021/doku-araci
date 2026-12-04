@@ -41,7 +41,7 @@ Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır)
 2. **Gaussian bulanıklaştırma:** gürültü ve küçük parlamalar azaltılır.
 3. **BGR → HSV dönüşümü:** renk (H) parlaklıktan (V) ayrıldığı için ışık değişimine daha dayanıklıdır.
 4. **Eşikleme (`inRange`):** ten rengi aralığındaki pikseller beyaz yapılır.
-5. **Arka plan çıkarma (`absdiff` + eşik + `bitwise_and`):** ten rengindeki sabit eşyalar (kapı, dolap) elenir.
+5. **Arka plan çıkarma (`absdiff` + eşik + `bitwise_and`):** ten rengindeki sabit eşyalar (kapı, dolap) elenir. Işık doğrudan vuran deri neredeyse beyaz görünüp ten eşiğine girmediği için, parlak ve renksiz olup arka plandan farklı olan pikseller de el sayılır ("parlama" kuralı, `bitwise_or`).
 6. **Morfolojik açma ve kapama:** küçük lekeler silinir, el içindeki delikler doldurulur. Çekirdek boyutu görüntüyle orantılıdır (büyük kutuda 5x5, oyunda 3x3).
 7. **Kontur bulma (`findContours`):** en büyük beyaz bölge el kabul edilir.
 8. **Convex hull ve convexity defects:** parmak araları bulunur. Açısı 90°'den küçük (kosinüs teoremi) ve yeterince derin girintiler sayılır.

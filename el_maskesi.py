@@ -2,7 +2,7 @@
 
 Akış:
   kare al -> aynala -> ROI kes -> bulanıklaştır -> HSV'ye çevir
-  -> ten rengi eşikle -> (varsa) arka plandan farkla VE'le
+  -> ten rengi (veya parlama) eşikle -> (varsa) arka plandan farkla VE'le
   -> morfoloji ile temizle -> maskeyi göster
 
 Çalıştır:  python el_maskesi.py
@@ -11,9 +11,11 @@ Tuşlar:    b = arka planı kaydet (elin kutuda DEĞİLKEN bas), q veya ESC = ç
 import cv2
 import numpy as np
 
-# Başlangıç HSV aralığı (ten rengi için yaygın bir değer, slider ile ayarlanır)
-VARSAYILAN_ALT = (0, 40, 60)
-VARSAYILAN_UST = (25, 255, 255)
+# Başlangıç HSV aralığı (slider ile ayarlanır). Gerçek kamera kayıtlarıyla seçildi:
+# ışık alan deri solgunlaşır (doygunluk 15-40'a iner), bu yüzden S alt sınırı düşük.
+# Duvar ve eşyalar zaten arka plan çıkarma ile elendiği için bu gevşeklik güvenli.
+VARSAYILAN_ALT = (0, 15, 60)
+VARSAYILAN_UST = (30, 255, 255)
 
 # Elin konacağı kutu (640x480 karede, sağ tarafta): x, y, genişlik, yükseklik.
 # Büyük tutuldu ki el kameraya yakınken de sığsın; sağa yaslı ki ortadaki yüz girmesin.
@@ -24,6 +26,12 @@ ROI = (300, 20, 330, 400)
 # Çok düşük olursa kamera gürültüsü, çok yüksek olursa elin kendisi elenir.
 FARK_ESIGI = 30
 
+# Parlama: ışığın doğrudan vurduğu deri (ör. başparmak eklemi) neredeyse beyaz görünür,
+# rengi (H) kaybolur ve ten eşiğine girmez. Bu yüzden "parlak ve renksiz" pikseller de
+# arka plandan farklıysa el sayılır. (Duvar da parlak/renksizdir ama arka plandan farkı yoktur.)
+PARLAMA_S_MAX = 40    # doygunluk bundan düşükse renksiz
+PARLAMA_V_MIN = 130   # parlaklık bundan yüksekse parlak
+
 
 def arka_plan_kaydet(roi_bgr):
     """Boş kutunun görüntüsünü, maske_uret ile aynı bulanıklıkta arka plan olarak saklar."""
@@ -33,8 +41,9 @@ def arka_plan_kaydet(roi_bgr):
 def maske_uret(roi_bgr, alt, ust, arka_plan=None):
     """ROI görüntüsünden el maskesi (0/255) üretir.
 
-    arka_plan verilirse sadece hem ten renginde hem de arka plandan farklı
-    olan pikseller el sayılır (kahverengi kapı gibi ten rengi nesneler elenir).
+    arka_plan verilirse sadece arka plandan farklı olan pikseller el sayılır
+    (kahverengi kapı gibi ten rengi nesneler elenir). Bu pikseller ya ten renginde
+    ya da ışık vurmuş deri gibi parlak ve renksiz olmalıdır.
     """
     # 1) Gürültüyü azalt: küçük parlama ve tanecikler eşiklemeyi bozmasın
     bulanik = cv2.GaussianBlur(roi_bgr, (7, 7), 0)
@@ -48,11 +57,15 @@ def maske_uret(roi_bgr, alt, ust, arka_plan=None):
     # 4) Arka plan çıkarma: kayıtlı boş kutuyla aradaki farkı al (absdiff).
     #    Üç renk kanalının en büyük farkına bakıyoruz; el arka plandan sadece
     #    renkte de, sadece parlaklıkta da farklı olsa yakalanır.
-    #    Ten maskesi VE fark maskesi: kapı ten rengindedir ama yerinden oynamadığı için elenir.
+    #    Sonuç = (ten VEYA parlama) VE değişen:
+    #    kapı ten rengindedir ama yerinden oynamadığı için elenir;
+    #    ışık vurmuş deri ten rengi değildir ama parlak/renksiz ve yeni olduğu için eklenir.
     if arka_plan is not None:
         fark = cv2.absdiff(bulanik, arka_plan).max(axis=2)
         _, degisen = cv2.threshold(fark, FARK_ESIGI, 255, cv2.THRESH_BINARY)
-        maske = cv2.bitwise_and(maske, degisen)
+        parlama = cv2.inRange(hsv, np.array((0, 0, PARLAMA_V_MIN)),
+                              np.array((179, PARLAMA_S_MAX, 255)))
+        maske = cv2.bitwise_and(cv2.bitwise_or(maske, parlama), degisen)
 
     # 5) Morfoloji: açma küçük beyaz lekeleri siler, kapama el içindeki delikleri doldurur.
     #    Çekirdek görüntü boyutuyla orantılı: 640x480 kutuda 5x5, oyunun 320x240 kutusunda 3x3.
@@ -119,7 +132,7 @@ def ayar_paneli(alt, ust, maske, arka_plan_var=False):
     satirlar = [
         ("Ustteki serit: renk tonlari. Beyaz cerceve = secili Renk araligi", BEYAZ),
         ("HEDEF: 'El maskesi'nde el BEYAZ, arka plan SIYAH olsun", SARI),
-        ("Renk (H): renk tonu. Ten rengi genelde 0-25 arasidir", BEYAZ),
+        ("Renk (H): renk tonu. Ten rengi genelde 0-30 arasidir", BEYAZ),
         ("Doygunluk (S): rengin canliligi. Beyaz/gri duvar dusuktur", BEYAZ),
         ("Parlaklik (V): isik miktari. Golgede kalan yerler dusuktur", BEYAZ),
         ("SORUN  ->  COZUM", SARI),
