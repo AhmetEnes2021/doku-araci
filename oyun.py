@@ -1,72 +1,187 @@
-"""3. Gün: El jestleriyle kontrol edilen pygame oyunu.
+"""Taş-Kağıt-Makas: el jestiyle bilgisayara karşı oynanan oyun.
 
 Akış (her karede, tek döngüde):
   kameradan kare al -> 320x240'a küçült -> el maskesi (el_maskesi.py)
-  -> parmak sayısı ve yön (jest.py) -> jest -> oyuncuyu hareket ettir
-  -> engelleri ilerlet -> çarpışma kontrolü -> ekranı çiz
+  -> parmak sayısı (jest.py) -> hamle (TAŞ / KAĞIT / MAKAS / TANINMADI)
+  -> son 8 karenin çoğunluk oyu -> geri sayım bitince ("AT!") hamle kilitlenir
 
-Oyun: sağdan gelen ve yukarıdan düşen engellerden kaç. Skor = hayatta kalma süresi.
-Program açılınca oyun hemen başlamaz: önce arka planı kaydetmek ve jestleri denemek
-için başlangıç ekranı gelir, ENTER ile başlanır.
+Tur: "TAŞ... KAĞIT... MAKAS... AT!" geri sayımı. Geri sayım boyunca algılanan hamle
+canlı yazılır, oyuncu yanlışı görüp düzeltebilir. "AT!" anında hamle kilitlenir ve
+turun başında rastgele seçilmiş bilgisayar hamlesiyle karşılaştırılır.
+Maç: ilk 3 puanı alan kazanır, beraberlik puan vermez.
 
-Çalıştır:  python oyun.py
-Tuşlar:    B = arka planı kaydet (elin kutuda DEĞİLKEN), ENTER = oyunu başlat,
-           R = yeniden başla, ESC = çıkış
-           Klavye yedeği: sol/sağ ok = hareket, boşluk veya yukarı ok = zıpla
+Çalıştır:  python oyun.py        (eski küp kaçış oyunu: python oyun_kupkacis.py)
+Tuşlar:    B = arka planı kaydet (elin kutuda DEĞİLKEN), ENTER = maçı başlat,
+           R = maç bitince yeniden başla, ESC = çıkış
+           Klavye yedeği (geri sayım sırasında): R = taş, P = kağıt, S = makas
 """
 import random
 import time
-from collections import deque
+from collections import Counter, deque
 
 import cv2
 import pygame
 
 from el_maskesi import ROI, VARSAYILAN_ALT, VARSAYILAN_UST, arka_plan_kaydet, maske_uret
-from jest import PENCERE, ciz, el_analiz, jest_bul, jest_yumusat, parmak_yonu
+from jest import ciz, el_analiz, parmak_yonu
 
 # --- Oyun ayarları ---
 GENISLIK, YUKSEKLIK = 800, 500
-ZEMIN_Y = 440          # zeminin üst kenarı (oyuncu ve sağdan gelen engeller burada durur)
-FPS = 30               # hedef kare hızı; aşağıdaki hızlar 30 FPS'teki bir kare içindir
-OYUNCU_HIZI = 8        # sağa/sola her karede kaç piksel gidilir
-ZIPLAMA_HIZI = -17     # zıplama anındaki dikey hız (eksi = yukarı)
-YERCEKIMI = 1          # her karede dikey hıza eklenir, oyuncuyu aşağı çeker
-# Kamera karanlıkta yavaşlayıp 30 FPS veremezse oyun da yavaşlamasın diye
-# hareketler "geçen süre / normal kare süresi" ile ölçeklenir. En fazla 3 kat:
-# tek bir uzun takılmada engeller oyuncunun içinden atlayıp geçmesin.
-MAX_OLCEK = 3
+FPS = 30
+GERI_SAYIM = ["TAŞ...", "KAĞIT...", "MAKAS...", "AT!"]
+KELIME_SURESI = 0.7    # geri sayımda her kelime kaç saniye görünür
+SONUC_SURESI = 2.0     # tur sonucu kaç saniye görünür
+TEKRAR_SURESI = 1.5    # "Tekrar dene" mesajı kaç saniye görünür
+MAC_PUANI = 3          # ilk bu kadar puanı alan maçı kazanır
+KILIT_PENCERESI = 8    # hamle kilitlenirken son kaç karenin çoğunluğuna bakılır
 
-# --- Zorluk ayarları (oyunu kolaylaştırmak/zorlaştırmak için bunlarla oyna) ---
-ILK_ENGEL_SURESI = 2.5        # oyun başladıktan kaç saniye sonra ilk engel gelsin
-ENGEL_ARALIGI = (1.2, 2.2)    # iki engel arasındaki süre (sn), bu aralıkta rastgele
-# Zemin engelleri arasında en az bu kadar süre olsun. Zıplama havada ~1,1 sn sürer,
-# jesti değiştirmek (açık el) ve yumuşatma da ~0,5 sn gecikme ekler; daha kısa arayla
-# gelen iki zemin engelinin ikincisinden kaçmak imkânsız olur. Süre dolmadıysa
-# zemin engeli yerine yukarıdan blok düşer.
-ZEMIN_ENGEL_ARALIGI = 2.0
-ZEMIN_ENGEL_HIZI = 5          # sağdan gelen kutunun hızı (piksel/kare, zorluk 1'de)
-DUSEN_ENGEL_HIZI = 4          # yukarıdan düşen bloğun hızı (piksel/kare, zorluk 1'de)
-ZEMIN_ENGEL_YUKSEKLIK = (25, 45)  # zemin engellerinin yüksekliği (piksel)
-ZORLUK_ARTIS_SURESI = 60      # her bu kadar saniyede engeller bir kat hızlanır
-MAX_ZORLUK = 1.8              # zorluk bu değerin üstüne çıkmaz
+# Hamleler (kodda Türkçe karaktersiz ad, ekranda düzgün ad)
+HAMLELER = ["TAS", "KAGIT", "MAKAS"]
+EKRAN_ADI = {"TAS": "TAŞ", "KAGIT": "KAĞIT", "MAKAS": "MAKAS", "TANINMADI": "TANINMADI"}
+# Kim kimi yener: taş makası, makas kağıdı, kağıt taşı
+YENER = {"TAS": "MAKAS", "MAKAS": "KAGIT", "KAGIT": "TAS"}
+# Parmak sayısı -> hamle (tabloda olmayan sayılar TANINMADI)
+PARMAK_HAMLE = {0: "TAS", 5: "KAGIT", 2: "MAKAS"}
+# Klavye yedeği
+KLAVYE_HAMLE = {pygame.K_r: "TAS", pygame.K_p: "KAGIT", pygame.K_s: "MAKAS"}
 
 # --- Kamera ayarları ---
 # Küçük çözünürlük = görüntü işleme daha hızlı, oyun takılmaz.
 KAMERA_BOYUT = (320, 240)
 # El kutusu: el_maskesi.py'deki 640x480 kutusunun yarısı (320x240 kare için).
-# Böylece kutu bir yerde değişince oyundaki de aynı oranda değişir.
 KAMERA_ROI = tuple(deger // 2 for deger in ROI)
-ONIZLEME_BOYUT = (200, 150)  # köşedeki kamera önizlemesinin ekrandaki boyutu
+ONIZLEME_BOYUT = (160, 120)  # sağ alt köşedeki kamera önizlemesinin boyutu
+ONIZLEME_KONUM = (GENISLIK - ONIZLEME_BOYUT[0] - 10, YUKSEKLIK - ONIZLEME_BOYUT[1] - 10)
 
 # Renkler (RGB)
-GOK, ZEMIN_RENGI = (190, 225, 250), (90, 160, 80)
-OYUNCU_RENGI, ENGEL_RENGI = (40, 80, 200), (210, 50, 50)
-SIYAH, BEYAZ = (20, 20, 20), (255, 255, 255)
+ARKA_RENK, PANEL_RENGI = (235, 240, 250), (255, 255, 255)
+SIYAH, GRI, BEYAZ = (20, 20, 20), (120, 120, 120), (255, 255, 255)
+YESIL, KIRMIZI, MAVI = (40, 150, 60), (200, 50, 50), (40, 80, 200)
 
+
+# ---------------------------------------------------------------------------
+# Oyun mantığı (kamera ve ekran olmadan test edilebilir)
+# ---------------------------------------------------------------------------
+
+def hamle_bul(parmak, yon=None):
+    """Parmak sayısını taş-kağıt-makas hamlesine çevirir.
+
+    0 parmak (yumruk) -> TAS, 5 parmak (açık avuç) -> KAGIT, 2 parmak -> MAKAS,
+    el yok / 1 / 3 / 4 parmak -> TANINMADI.
+    jest.py'deki yumruk düzeltmesi burada da kullanılır: 1-2 parmak sayılıp parmak
+    aslında uzanmamışsa (yon == "UZANMAMIS"), bilek/kol ya da başparmak yüzünden
+    yanlış sayılmış bir yumruktur -> TAS.
+    """
+    if parmak in (1, 2) and yon == "UZANMAMIS":
+        return "TAS"
+    return PARMAK_HAMLE.get(parmak, "TANINMADI")
+
+
+def kazanani_bul(oyuncu, bilgisayar):
+    """İki hamleden kazananı bulur: "OYUNCU", "BILGISAYAR" veya "BERABERE"."""
+    if oyuncu == bilgisayar:
+        return "BERABERE"
+    if YENER[oyuncu] == bilgisayar:
+        return "OYUNCU"
+    return "BILGISAYAR"
+
+
+def hamleyi_kilitle(gecmis):
+    """Son karelerdeki hamlelerin çoğunluk oyunu döndürür (Counter ile).
+
+    Tek karelik yanlış algılama sonucu değiştiremez. Geçmiş boşsa TANINMADI.
+    gecmis: deque(maxlen=KILIT_PENCERESI) -> dolunca en eski kare kendiliğinden düşer.
+    """
+    if not gecmis:
+        return "TANINMADI"
+    return Counter(gecmis).most_common(1)[0][0]
+
+
+def canli_hamle(durum, gecmis):
+    """Şu an geçerli olan oyuncu hamlesi: bu turda klavyeyle seçildiyse o, yoksa kameradaki çoğunluk."""
+    return durum["klavye_hamlesi"] or hamleyi_kilitle(gecmis)
+
+
+def yeni_mac():
+    """Maçın başlangıç durumunu döndürür (R ile yeniden başlarken de kullanılır)."""
+    return {
+        "asama": "BASLANGIC",     # BASLANGIC, GERI_SAYIM, SONUC, TEKRAR, MAC_BITTI
+        "asama_zamani": 0.0,      # şu anki aşamanın başladığı an
+        "oyuncu_puan": 0,
+        "bilgisayar_puan": 0,
+        "bilgisayar_hamlesi": None,
+        "klavye_hamlesi": None,   # bu turda klavyeyle seçilen hamle (yoksa None)
+        "son_tur": None,          # son turun sonucu: {"oyuncu", "bilgisayar", "kazanan"}
+    }
+
+
+def tur_baslat(durum, simdi):
+    """Yeni tur başlatır: bilgisayarın hamlesini ŞİMDİ rastgele seçer ve geri sayımı başlatır.
+
+    Bilgisayar hamlesini oyuncu daha jest yapmadan seçer, oyuncunun hamlesine hiç bakmaz
+    (hile yapamaz). Hamle sadece "AT!" anında ekranda gösterilir.
+    """
+    durum["asama"] = "GERI_SAYIM"
+    durum["asama_zamani"] = simdi
+    durum["bilgisayar_hamlesi"] = random.choice(HAMLELER)
+    durum["klavye_hamlesi"] = None
+
+
+def turu_bitir(durum, oyuncu_hamlesi, simdi):
+    """"AT!" anında çağrılır: kilitlenen hamleyi bilgisayarınkiyle karşılaştırır, skoru günceller.
+
+    Hamle TANINMADI ise tur sayılmaz, "Tekrar dene" aşamasına geçilir.
+    """
+    durum["asama_zamani"] = simdi
+    if oyuncu_hamlesi == "TANINMADI":
+        durum["asama"] = "TEKRAR"
+        return
+
+    kazanan = kazanani_bul(oyuncu_hamlesi, durum["bilgisayar_hamlesi"])
+    if kazanan == "OYUNCU":
+        durum["oyuncu_puan"] += 1
+    elif kazanan == "BILGISAYAR":
+        durum["bilgisayar_puan"] += 1
+    durum["son_tur"] = {"oyuncu": oyuncu_hamlesi, "bilgisayar": durum["bilgisayar_hamlesi"],
+                        "kazanan": kazanan}
+    durum["asama"] = "SONUC"
+
+
+def mac_bitti_mi(durum):
+    """Oyunculardan biri MAC_PUANI'na ulaştıysa True döndürür."""
+    return max(durum["oyuncu_puan"], durum["bilgisayar_puan"]) >= MAC_PUANI
+
+
+def durumu_guncelle(durum, simdi, oyuncu_hamlesi):
+    """Zamana bakarak aşamayı ilerletir: geri sayım -> sonuç -> yeni tur veya maç sonu.
+
+    oyuncu_hamlesi: şu anki canlı hamle; geri sayım bittiği anda kilitlenir.
+    """
+    gecen = simdi - durum["asama_zamani"]
+    # "AT!" kelimesinin geldiği an: ilk üç kelime (TAŞ, KAĞIT, MAKAS) bitti
+    at_ani = KELIME_SURESI * (len(GERI_SAYIM) - 1)
+
+    if durum["asama"] == "GERI_SAYIM" and gecen >= at_ani:
+        turu_bitir(durum, oyuncu_hamlesi, simdi)
+    elif durum["asama"] == "SONUC" and gecen >= SONUC_SURESI:
+        if mac_bitti_mi(durum):
+            durum["asama"] = "MAC_BITTI"
+        else:
+            tur_baslat(durum, simdi)
+    elif durum["asama"] == "TEKRAR" and gecen >= TEKRAR_SURESI:
+        tur_baslat(durum, simdi)
+
+
+# ---------------------------------------------------------------------------
+# Kamera
+# ---------------------------------------------------------------------------
 
 def kamera_ac():
-    """Kamerayı 320x240'ta açar. Kamera yoksa None döner (oyun klavyeyle oynanır)."""
-    kamera = cv2.VideoCapture(0)
+    """Kamerayı 320x240'ta açar. Açılamazsa None döner (oyun klavye moduyla açılır)."""
+    try:
+        kamera = cv2.VideoCapture(0)
+    except cv2.error:
+        return None
     if not kamera.isOpened():
         return None
     kamera.set(cv2.CAP_PROP_FRAME_WIDTH, KAMERA_BOYUT[0])
@@ -74,33 +189,33 @@ def kamera_ac():
     return kamera
 
 
-def kameradan_jest(kamera, arka_plan, gecmis):
-    """Kameradan bir kare okuyup jesti bulur: (çizimli kare, jest, temiz ROI).
+def kameradan_hamle(kamera, arka_plan):
+    """Kameradan bir kare okuyup o karedeki hamleyi bulur: (çizimli kare, hamle, temiz ROI).
 
-    Kare okunamazsa (None, "YOK", None) döner.
+    Kare okunamazsa çökmez: (None, "TANINMADI", None) döner.
     """
     ok, kare = kamera.read()
-    if not ok:
-        return None, "YOK", None
+    if not ok or kare is None:
+        return None, "TANINMADI", None
 
     # 1) Aynala ve küçült: kamera 320x240'ı desteklemese bile boyut sabit kalsın
     kare = cv2.resize(cv2.flip(kare, 1), KAMERA_BOYUT)
 
-    # 2) El kutusunu (ROI) kes, maskeyi üret (1. gün)
+    # 2) El kutusunu (ROI) kes, maskeyi üret (el_maskesi.py)
     x, y, w, h = KAMERA_ROI
     roi = kare[y:y + h, x:x + w]
     temiz_roi = roi.copy()  # çizimsiz hali; B'ye basılınca arka plan olarak kaydedilir
     maske = maske_uret(roi, VARSAYILAN_ALT, VARSAYILAN_UST, arka_plan)
 
-    # 3) Parmak sayısı, yön ve jest (2. gün); son 7 karenin çoğunluğu ile yumuşat
+    # 3) Parmak sayısı (jest.py); 1-2 parmaksa parmak gerçekten uzanmış mı diye bak
     parmak, kontur, dipler = el_analiz(maske)
     yon, merkez, uc = parmak_yonu(kontur) if parmak in (1, 2) else (None, None, None)
-    jest = jest_yumusat(gecmis, jest_bul(parmak, yon))
+    hamle = hamle_bul(parmak, yon)
 
     # 4) Önizleme için konturu ve kutuyu kareye çiz
     ciz(roi, kontur, dipler, merkez, uc)
     cv2.rectangle(kare, (x, y), (x + w, y + h), (0, 255, 0), 2)
-    return kare, jest, temiz_roi
+    return kare, hamle, temiz_roi
 
 
 def kareyi_yuzeye_cevir(kare):
@@ -110,221 +225,165 @@ def kareyi_yuzeye_cevir(kare):
     return pygame.image.frombuffer(rgb.tobytes(), ONIZLEME_BOYUT, "RGB")
 
 
-def yeni_oyun():
-    """Oyunun başlangıç durumunu döndürür (R ile yeniden başlarken de kullanılır)."""
-    return {
-        "oyuncu": pygame.Rect(100, ZEMIN_Y - 50, 40, 50),
-        "dikey_hiz": 0,
-        "engeller": [],           # her engel: {"rect": Rect, "vx": yatay hız, "vy": dikey hız}
-        "baslangic": time.time(),
-        "sonraki_engel": time.time() + ILK_ENGEL_SURESI,
-        "son_zemin_engeli": 0.0,  # son zemin engelinin eklendiği an (aralık kontrolü için)
-        "bitti": False,
-        "skor": 0.0,
-    }
+# ---------------------------------------------------------------------------
+# Çizim
+# ---------------------------------------------------------------------------
+
+def ortaya_yaz(ekran, font, metin, renk, merkez):
+    """Metni verilen merkez noktasına ortalayarak yazar."""
+    yuzey = font.render(metin, True, renk)
+    ekran.blit(yuzey, yuzey.get_rect(center=merkez))
 
 
-def engel_ekle(durum, zorluk, simdi):
-    """Rastgele bir engel ekler: ya sağdan gelen kutu ya da yukarıdan düşen blok.
+def taraf_ciz(ekran, fontlar, x, baslik, hamle, renk):
+    """Bir oyuncunun panelini çizer: başlık (Sen / Bilgisayar) ve hamlesi büyük yazıyla."""
+    yazi, orta_yazi, buyuk_yazi = fontlar
+    panel = pygame.Rect(x, 90, 330, 190)
+    pygame.draw.rect(ekran, PANEL_RENGI, panel, border_radius=12)
+    pygame.draw.rect(ekran, renk, panel, 3, border_radius=12)
+    ortaya_yaz(ekran, orta_yazi, baslik, renk, (panel.centerx, panel.top + 30))
+    ortaya_yaz(ekran, buyuk_yazi, hamle, SIYAH, (panel.centerx, panel.centery + 20))
 
-    Son zemin engelinden beri ZEMIN_ENGEL_ARALIGI geçmediyse zemin engeli eklenmez,
-    yerine düşen blok gelir; böylece art arda kaçılamayacak iki kutu gelmez.
-    """
-    # FRect: konumu ondalıklı tutan dikdörtgen. Rect tam sayıya yuvarlar; o zaman 5,4 ve
-    # 5,5 piksel/kare hızlar 5 ve 6'ya dönüşür, arkadaki engel öndekine yetişebilir.
-    zemin_olabilir = simdi - durum["son_zemin_engeli"] >= ZEMIN_ENGEL_ARALIGI
-    if zemin_olabilir and random.random() < 0.5:
-        # Sağdan gelen, zeminde duran kutu: üstünden zıplanır
-        yukseklik = random.randint(*ZEMIN_ENGEL_YUKSEKLIK)
-        rect = pygame.FRect(GENISLIK, ZEMIN_Y - yukseklik, 30, yukseklik)
-        durum["engeller"].append({"rect": rect, "vx": -ZEMIN_ENGEL_HIZI * zorluk, "vy": 0})
-        durum["son_zemin_engeli"] = simdi
+
+def ekrani_ciz(ekran, fontlar, durum, oyuncu_hamlesi, onizleme, kamera_var, arka_plan_var, simdi):
+    """Skoru, iki tarafın panelini, geri sayımı, durum mesajını ve kamera önizlemesini çizer."""
+    yazi, orta_yazi, buyuk_yazi = fontlar
+    ekran.fill(ARKA_RENK)
+    asama = durum["asama"]
+
+    # 1) Üstte skor
+    ortaya_yaz(ekran, orta_yazi,
+               f"Sen {durum['oyuncu_puan']}  -  {durum['bilgisayar_puan']} Bilgisayar",
+               SIYAH, (GENISLIK // 2, 30))
+    ortaya_yaz(ekran, yazi, f"İlk {MAC_PUANI} puanı alan kazanır", GRI, (GENISLIK // 2, 62))
+
+    # 2) Ortada iki taraf. Geri sayımda oyuncunun canlı hamlesi, bilgisayarın "?" görünür;
+    #    sonuçta kilitlenen iki hamle görünür.
+    son = durum["son_tur"]
+    if asama == "GERI_SAYIM":
+        sen, pc = EKRAN_ADI[oyuncu_hamlesi], "?"
+    elif asama in ("SONUC", "MAC_BITTI") and son is not None:
+        sen, pc = EKRAN_ADI[son["oyuncu"]], EKRAN_ADI[son["bilgisayar"]]
     else:
-        # Yukarıdan düşen blok: sağa/sola kaçılır
-        rect = pygame.FRect(random.randint(20, GENISLIK - 60), -40, 40, 40)
-        durum["engeller"].append({"rect": rect, "vx": 0, "vy": DUSEN_ENGEL_HIZI * zorluk})
+        sen, pc = "-", "-"
+    taraf_ciz(ekran, fontlar, 40, "Sen", sen, MAVI)
+    taraf_ciz(ekran, fontlar, 430, "Bilgisayar", pc, KIRMIZI)
 
-
-def oyunu_guncelle(durum, yatay, zipla, olcek=1.0):
-    """Bir karelik oyun mantığı: hareket, yerçekimi, engeller, çarpışma.
-
-    yatay: -1 (sola), 0 (dur), +1 (sağa); zipla: True/False
-    olcek: bu kare normalden kaç kat uzun sürdü (30 FPS'te 1; kare geç geldiyse daha büyük)
-    """
-    if durum["bitti"]:
-        return
-    simdi = time.time()
-    durum["skor"] = simdi - durum["baslangic"]
-    # Zorluk zamanla yavaşça artar ama bir sınırı vardır (oyun kaçılamaz hale gelmesin)
-    zorluk = min(1 + durum["skor"] / ZORLUK_ARTIS_SURESI, MAX_ZORLUK)
-    oyuncu = durum["oyuncu"]
-
-    # 1) Yatay hareket: ekrandan çıkmasın diye kenarlarda sınırla
-    oyuncu.x += round(yatay * OYUNCU_HIZI * olcek)
-    oyuncu.x = max(0, min(GENISLIK - oyuncu.width, oyuncu.x))
-
-    # 2) Zıplama ve yerçekimi: sadece yerdeyken zıplanabilir
-    yerde = oyuncu.bottom >= ZEMIN_Y
-    if zipla and yerde:
-        durum["dikey_hiz"] = ZIPLAMA_HIZI
-    durum["dikey_hiz"] += YERCEKIMI * olcek
-    oyuncu.y += round(durum["dikey_hiz"] * olcek)
-    if oyuncu.bottom >= ZEMIN_Y:  # zemine çarpınca dur
-        oyuncu.bottom = ZEMIN_Y
-        durum["dikey_hiz"] = 0
-
-    # 3) Zamanı gelince yeni engel ekle (zorluk arttıkça daha sık)
-    if simdi >= durum["sonraki_engel"]:
-        engel_ekle(durum, zorluk, simdi)
-        durum["sonraki_engel"] = simdi + random.uniform(*ENGEL_ARALIGI) / zorluk
-
-    # 4) Engelleri ilerlet, ekrandan çıkanları sil
-    for engel in durum["engeller"]:
-        engel["rect"].x += engel["vx"] * olcek
-        engel["rect"].y += engel["vy"] * olcek
-    durum["engeller"] = [e for e in durum["engeller"]
-                         if e["rect"].right > 0 and e["rect"].top < ZEMIN_Y]
-
-    # 5) Çarpışma: oyuncu herhangi bir engele değerse oyun biter
-    if any(oyuncu.colliderect(e["rect"]) for e in durum["engeller"]):
-        durum["bitti"] = True
-
-
-def oyunu_ciz(ekran, yazi, buyuk_yazi, durum, onizleme, jest, kamera_var, arka_plan_var):
-    """Oyun sahnesini, skoru, kamera önizlemesini ve jest yazısını çizer."""
-    # Sahne: gökyüzü, zemin, oyuncu, engeller
-    ekran.fill(GOK)
-    pygame.draw.rect(ekran, ZEMIN_RENGI, (0, ZEMIN_Y, GENISLIK, YUKSEKLIK - ZEMIN_Y))
-    pygame.draw.rect(ekran, OYUNCU_RENGI, durum["oyuncu"])
-    for engel in durum["engeller"]:
-        pygame.draw.rect(ekran, ENGEL_RENGI, engel["rect"])
-
-    # Skor (sol üst)
-    ekran.blit(yazi.render(f"Skor: {durum['skor']:.1f} sn", True, SIYAH), (10, 10))
-
-    # Kamera önizlemesi ve algılanan jest (sağ üst köşe)
-    kx = GENISLIK - ONIZLEME_BOYUT[0] - 10
-    if onizleme is not None:
-        ekran.blit(onizleme, (kx, 10))
-        pygame.draw.rect(ekran, SIYAH, (kx, 10, *ONIZLEME_BOYUT), 2)
-        ekran.blit(yazi.render(f"Jest: {jest}", True, SIYAH), (kx, ONIZLEME_BOYUT[1] + 15))
-        if not arka_plan_var:
-            ekran.blit(yazi.render("B: arka planı kaydet", True, ENGEL_RENGI),
-                       (kx, ONIZLEME_BOYUT[1] + 40))
-    elif not kamera_var:
-        uyari = yazi.render("Kamera yok: klavye ile oyna", True, ENGEL_RENGI)
-        ekran.blit(uyari, (GENISLIK - uyari.get_width() - 10, 10))
-
-    # Klavye yardımı (sol üst, skorun altında)
-    ekran.blit(yazi.render("Ok tuşları + boşluk da çalışır", True, SIYAH), (10, 40))
-
-    # Oyun bitti ekranı (başlangıç ekranı ayrıca baslangic_ekrani_ciz ile çizilir)
-    if durum["bitti"]:
-        mesaj = buyuk_yazi.render(f"Oyun bitti! Skor: {durum['skor']:.1f} sn", True, ENGEL_RENGI)
-        alt_mesaj = yazi.render("R: yeniden başla   ESC: çıkış", True, SIYAH)
-        ekran.blit(mesaj, mesaj.get_rect(center=(GENISLIK // 2, YUKSEKLIK // 2 - 20)))
-        ekran.blit(alt_mesaj, alt_mesaj.get_rect(center=(GENISLIK // 2, YUKSEKLIK // 2 + 25)))
-
-
-def baslangic_ekrani_ciz(ekran, yazi, buyuk_yazi, kamera_var, arka_plan_var):
-    """Oyun başlamadan önce adımları gösteren paneli çizer (sahnenin üstüne).
-
-    Panel sol tarafa çizilir ki sağ üstteki kamera önizlemesi görünmeye devam etsin
-    ve oyuncu jestlerini başlamadan deneyebilsin.
-    """
-    if kamera_var:
-        if arka_plan_var:
-            arka_plan_satiri = ("Arka plan: KAYITLI (gerekirse B ile yenile)", (120, 255, 120))
+    # 3) Ortada geri sayım kelimesi veya tur sonucu
+    orta = (GENISLIK // 2, 330)
+    if asama == "BASLANGIC":
+        ortaya_yaz(ekran, buyuk_yazi, "Taş - Kağıt - Makas", SIYAH, orta)
+    elif asama == "GERI_SAYIM":
+        sira = min(int((simdi - durum["asama_zamani"]) / KELIME_SURESI), len(GERI_SAYIM) - 1)
+        ortaya_yaz(ekran, buyuk_yazi, GERI_SAYIM[sira], SIYAH, orta)
+    elif asama == "SONUC":
+        metin, renk = {"OYUNCU": ("AT!  Kazandın", YESIL),
+                       "BILGISAYAR": ("AT!  Kaybettin", KIRMIZI),
+                       "BERABERE": ("AT!  Berabere", GRI)}[son["kazanan"]]
+        ortaya_yaz(ekran, buyuk_yazi, metin, renk, orta)
+    elif asama == "TEKRAR":
+        ortaya_yaz(ekran, buyuk_yazi, "Tekrar dene", KIRMIZI, orta)
+    elif asama == "MAC_BITTI":
+        if durum["oyuncu_puan"] > durum["bilgisayar_puan"]:
+            ortaya_yaz(ekran, buyuk_yazi, "MAÇI KAZANDIN!", YESIL, orta)
         else:
-            arka_plan_satiri = ("Arka plan: henüz kaydedilmedi", (255, 120, 120))
-        satirlar = [
-            ("1) Elini kameradaki yeşil kutudan çek", BEYAZ),
-            ("2) B tuşuna bas: kutunun boş hali kaydedilir", BEYAZ),
-            arka_plan_satiri,
-            ("3) Elini kutuya koy, jestleri dene (sağ üstte görünür)", BEYAZ),
-            ("   Yumruk: dur   Parmak sola/sağa: git   Açık el: zıpla", (200, 200, 200)),
-            ("4) Hazır olunca ENTER'a bas", (255, 220, 0)),
-        ]
+            ortaya_yaz(ekran, buyuk_yazi, "MAÇI KAYBETTİN!", KIRMIZI, orta)
+
+    # 4) Altta durum mesajı (aşamaya göre ne yapılacağı)
+    if asama == "BASLANGIC":
+        if kamera_var and not arka_plan_var:
+            mesaj = "Elini kutudan çek, B'ye bas; sonra ENTER."
+        else:
+            mesaj = "ENTER ile maçı başlat."
+    elif asama == "GERI_SAYIM":
+        mesaj = f"Algılanan: {EKRAN_ADI[oyuncu_hamlesi]}"
+    elif asama == "TEKRAR":
+        mesaj = "Jest tanınmadı, tur sayılmadı."
+    elif asama == "MAC_BITTI":
+        mesaj = "R: yeniden başla   ESC: çıkış"
     else:
-        satirlar = [
-            ("Kamera bulunamadı: klavye ile oynanır", (255, 120, 120)),
-            ("Sol/sağ ok: hareket   Boşluk veya yukarı ok: zıpla", BEYAZ),
-            ("Hazır olunca ENTER'a bas", (255, 220, 0)),
-        ]
+        mesaj = ""
+    ekran.blit(orta_yazi.render(mesaj, True, SIYAH), (20, 385))
+    ekran.blit(yazi.render("Yumruk = TAŞ   Açık avuç = KAĞIT   İki parmak = MAKAS",
+                           True, GRI), (20, 435))
+    ekran.blit(yazi.render("Klavye: R = taş   P = kağıt   S = makas   (ESC: çıkış)",
+                           True, GRI), (20, 465))
 
-    # Yarı saydam koyu panel (yüksekliği satır sayısına göre): arkadaki sahne hafif görünsün
-    panel = pygame.Surface((560, 90 + len(satirlar) * 34), pygame.SRCALPHA)
-    panel.fill((0, 0, 0, 170))
-    ekran.blit(panel, (10, 80))
+    # 5) Sağ alt köşe: kamera önizlemesi ve algılanan hamle (kamera yoksa uyarı)
+    kx, ky = ONIZLEME_KONUM
+    if onizleme is not None:
+        ekran.blit(onizleme, (kx, ky))
+        pygame.draw.rect(ekran, SIYAH, (kx, ky, *ONIZLEME_BOYUT), 2)
+        ortaya_yaz(ekran, yazi, EKRAN_ADI[oyuncu_hamlesi], SIYAH,
+                   (kx + ONIZLEME_BOYUT[0] // 2, ky - 14))
+        if not arka_plan_var:
+            ortaya_yaz(ekran, yazi, "B: arka plan", KIRMIZI, (kx + ONIZLEME_BOYUT[0] // 2, ky - 38))
+    else:
+        # Kamera hiç açılmadıysa klavye modu; açık ama kare gelmiyorsa onu söyle
+        satirlar = ("Kamera yok,", "klavye modu") if not kamera_var else ("Kamera karesi", "alınamıyor")
+        ortaya_yaz(ekran, yazi, satirlar[0], KIRMIZI, (kx + ONIZLEME_BOYUT[0] // 2, ky + 40))
+        ortaya_yaz(ekran, yazi, satirlar[1], KIRMIZI, (kx + ONIZLEME_BOYUT[0] // 2, ky + 66))
 
-    ekran.blit(buyuk_yazi.render("El Jestleriyle Oyun", True, BEYAZ), (30, 95))
-    for i, (metin, renk) in enumerate(satirlar):
-        ekran.blit(yazi.render(metin, True, renk), (30, 160 + i * 34))
 
+# ---------------------------------------------------------------------------
+# Ana döngü
+# ---------------------------------------------------------------------------
 
 def main():
+    """Pencereyi açar; her karede tuşları okur, kameradan hamleyi bulur, oyunu ilerletir ve çizer."""
     pygame.init()
     ekran = pygame.display.set_mode((GENISLIK, YUKSEKLIK))
-    pygame.display.set_caption("El Jestleriyle Oyun")
+    pygame.display.set_caption("Taş Kağıt Makas - El Jestleri")
     saat = pygame.time.Clock()
-    yazi = pygame.font.SysFont(None, 28)
-    buyuk_yazi = pygame.font.SysFont(None, 56)
+    fontlar = (pygame.font.SysFont(None, 28), pygame.font.SysFont(None, 40),
+               pygame.font.SysFont(None, 64))
 
     kamera = kamera_ac()
     arka_plan = None
-    gecmis = deque(maxlen=PENCERE)   # jest yumuşatma için son 7 kare
-    durum = yeni_oyun()
-    basladi = False  # ENTER'a basılana kadar başlangıç ekranı gösterilir, oyun ilerlemez
-    jest, onizleme, temiz_roi = "YOK", None, None
+    gecmis = deque(maxlen=KILIT_PENCERESI)  # son 8 karenin hamlesi (kilitleme için)
+    durum = yeni_mac()
+    onizleme, temiz_roi = None, None
 
     calisiyor = True
     while calisiyor:
-        # 0) Kare süresi: tick en fazla FPS kadar döndürür ve son kareden beri geçen ms'yi verir.
-        #    Kamera beklettiyse olcek > 1 olur ve hareketler o kadar büyür.
-        olcek = min(saat.tick(FPS) * FPS / 1000, MAX_OLCEK)
+        saat.tick(FPS)
+        simdi = time.time()
 
-        # 1) Olaylar: pencere kapatma ve tek seferlik tuşlar
+        # 1) Olaylar: pencere kapatma ve tuşlar
         for olay in pygame.event.get():
             if olay.type == pygame.QUIT:
                 calisiyor = False
             elif olay.type == pygame.KEYDOWN:
                 if olay.key == pygame.K_ESCAPE:
                     calisiyor = False
-                elif olay.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and not basladi:
-                    # Oyunu başlat: süre ve engel zamanlayıcısı bu andan itibaren işler
-                    durum = yeni_oyun()
-                    basladi = True
-                elif olay.key == pygame.K_r and basladi:
-                    durum = yeni_oyun()
+                elif olay.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and durum["asama"] == "BASLANGIC":
+                    tur_baslat(durum, simdi)
+                elif olay.key == pygame.K_r and durum["asama"] == "MAC_BITTI":
+                    # Maç bittiyse R yeniden başlatır (oyun sırasında R = taş)
+                    durum = yeni_mac()
+                    tur_baslat(durum, simdi)
+                elif olay.key in KLAVYE_HAMLE and durum["asama"] == "GERI_SAYIM":
+                    durum["klavye_hamlesi"] = KLAVYE_HAMLE[olay.key]
                 elif olay.key == pygame.K_b and temiz_roi is not None:
                     arka_plan = arka_plan_kaydet(temiz_roi)
-                    gecmis.clear()
+                    gecmis.clear()  # eski maskeyle bulunan hamleler kilitlemeyi etkilemesin
 
-        # 2) Kamera: kare al ve jesti bul (kamera yoksa jest hep YOK)
+        # 2) Kamera: kare al, hamleyi bul ve geçmişe ekle. Kare alınamazsa TANINMADI eklenir.
         if kamera is not None:
-            kare, jest, temiz_roi = kameradan_jest(kamera, arka_plan, gecmis)
-            onizleme = kareyi_yuzeye_cevir(kare) if kare is not None else None
+            kare, hamle, roi = kameradan_hamle(kamera, arka_plan)
+            gecmis.append(hamle)
+            if kare is not None:
+                onizleme = kareyi_yuzeye_cevir(kare)
+                temiz_roi = roi
 
-        # 3) Jesti oyun komutuna çevir: SOL/SAG yatay hareket, ZIPLA zıplama, DUR/YOK sabit
-        yatay = {"SOL": -1, "SAG": 1}.get(jest, 0)
-        zipla = jest == "ZIPLA"
+        # 3) Canlı hamle (klavye ya da son 8 karenin çoğunluğu) ve aşamayı ilerlet.
+        #    Geri sayım bittiği karede bu hamle kilitlenir.
+        oyuncu_hamlesi = canli_hamle(durum, gecmis)
+        durumu_guncelle(durum, simdi, oyuncu_hamlesi)
 
-        # 4) Klavye yedeği: basılı tuş varsa jestin yerine geçer
-        tuslar = pygame.key.get_pressed()
-        if tuslar[pygame.K_LEFT]:
-            yatay = -1
-        if tuslar[pygame.K_RIGHT]:
-            yatay = 1
-        if tuslar[pygame.K_SPACE] or tuslar[pygame.K_UP]:
-            zipla = True
-
-        # 5) Oyunu ilerlet (sadece başladıysa) ve çiz
-        if basladi:
-            oyunu_guncelle(durum, yatay, zipla, olcek)
-        oyunu_ciz(ekran, yazi, buyuk_yazi, durum, onizleme, jest,
-                  kamera is not None, arka_plan is not None)
-        if not basladi:
-            baslangic_ekrani_ciz(ekran, yazi, buyuk_yazi, kamera is not None, arka_plan is not None)
+        # 4) Çiz
+        ekrani_ciz(ekran, fontlar, durum, oyuncu_hamlesi, onizleme,
+                   kamera is not None, arka_plan is not None, simdi)
         pygame.display.flip()
 
     if kamera is not None:

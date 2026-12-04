@@ -1,6 +1,8 @@
 # El Jestleriyle Oyun Kontrolü
 
-Dijital Görüntü Çözümleme dersi final projesi. Kameradan el jestleri tanınır ve basit bir pygame oyunundaki karakter bu jestlerle kontrol edilir. Oyunda sağdan gelen ve yukarıdan düşen engellerden kaçılır; skor, hayatta kalınan süredir.
+Dijital Görüntü Çözümleme dersi final projesi. Kameradan el jestleri tanınır ve bilgisayara karşı **taş-kağıt-makas** oynanır: yumruk taş, açık avuç kağıt, iki parmak makastır. İlk 3 puanı alan maçı kazanır.
+
+İlk sürümdeki küp kaçış oyunu (`oyun_kupkacis.py`) hâlâ duruyor. Yanlış jest algılamaları sürekli hareket isteyen o oyunu fazla zorlaştırdığı için ana oyun, tek bir jestin kilitlendiği taş-kağıt-makasa çevrildi.
 
 Kullanılanlar: Python, OpenCV (kamera ve görüntü işleme), NumPy, pygame-ce (oyun).
 
@@ -13,30 +15,37 @@ Not: Orijinal `pygame` paketinin Python 3.14 için hazır sürümü olmadığın
 ## Nasıl çalıştırılır
 | Komut | Ne açılır |
 |---|---|
-| `python oyun.py` | Oyun (jest veya klavye ile) |
+| `python oyun.py` | Taş-kağıt-makas oyunu (jest veya klavye ile) |
+| `python oyun_kupkacis.py` | Eski küp kaçış oyunu |
+| `python -m unittest test_oyun -v` | Oyun testleri (kamera gerekmez) |
 | `python jest.py` | Jest tanıma test modu: kontur, hull, parmak sayısı ve jest çizilir |
 | `python el_maskesi.py` | El maskesi ayar aracı: HSV slider'ları ve açıklama paneli |
 
 Oyunda:
-1. Program açılınca oyun hemen başlamaz, adımları gösteren bir başlangıç ekranı gelir.
+1. Program açılınca maç hemen başlamaz.
 2. Elin kameradaki yeşil kutuda **değilken** `B` tuşuna bas. Kutunun boş hali arka plan olarak kaydedilir.
-3. Elini kutuya koyup jestleri dene. Sağ üst köşede kamera önizlemesi ve algılanan jest görünür.
-4. Hazır olunca `ENTER`'a bas, oyun başlar.
-5. Çarpınca oyun biter. `R` ile yeniden başlanır, `ESC` ile çıkılır.
-4. Klavye yedeği: sol/sağ ok ile hareket, boşluk veya yukarı ok ile zıplama. Kamera yoksa oyun yine açılır, klavyeyle oynanır.
+3. Elini kutuya koyup jestleri dene. Sağ alttaki kamera önizlemesinin üstünde algılanan hamle yazar.
+4. `ENTER` ile maçı başlat.
+5. Her turda ekranda "TAŞ... KAĞIT... MAKAS... AT!" geri sayımı olur (her kelime 0,7 sn). Geri sayım boyunca "Algılanan: ..." yazısı canlı güncellenir; yanlışsa elini düzelt.
+6. "AT!" anında hamlen kilitlenir ve bilgisayarın hamlesi açılır. Sonuç 2 saniye görünür (Kazandın / Kaybettin / Berabere), skor üstte güncellenir.
+7. Hamle tanınmadıysa tur sayılmaz, "Tekrar dene" yazar ve geri sayım yeniden başlar.
+8. İlk 3 puanı alan maçı kazanır, beraberlik puan vermez. Maç bitince `R` ile yeniden başlanır, `ESC` ile çıkılır.
+
+Klavye yedeği: geri sayım sırasında `R` = taş, `P` = kağıt, `S` = makas. Basılan tuş o turda kameranın yerine geçer. Kamera açılamazsa oyun hata vermeden açılır, ekranda "Kamera yok, klavye modu" yazar.
 
 İpuçları: yüzünü kutunun dışında tut (yüz de ten rengindedir ve hareket eder). Arka plan düz ve açık renkli olursa en iyi sonuç alınır. Maske iyi değilse önce `python el_maskesi.py` ile ayarlara bak.
 
 ## Jest tablosu
-| El hareketi | Jest | Oyundaki karşılığı |
+| El hareketi | Parmak sayısı | Hamle |
 |---|---|---|
-| Yumruk (0 parmak) | DUR | Sabit kal |
-| Tek parmak (başparmak veya işaret) **sola** doğru | SOL | Sola git |
-| Tek parmak (başparmak veya işaret) **sağa** doğru | SAG | Sağa git |
-| Açık el (5 parmak) | ZIPLA | Zıpla |
-| El yok, yukarı bakan parmak(lar), 3 veya 4 parmak | YOK | Komut yok |
+| Yumruk | 0 | TAŞ |
+| Açık avuç | 5 | KAĞIT |
+| İki parmak (V) | 2 | MAKAS |
+| El yok, 1, 3 veya 4 parmak | - | TANINMADI (tur sayılmaz) |
 
-Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır).
+Bilekle birlikte görünen yumruk bazen 1-2 parmak sayılır. Bu durumda `parmak_yonu` parmağın gerçekten uzanıp uzanmadığına bakar (avuç yarıçapının 1,7 katı kuralı); uzanmamışsa yumruktur ve TAŞ sayılır.
+
+Eski küp oyunundaki hareket jestleri (`jest.py` içindeki `jest_bul`) da duruyor: yumruk DUR, tek parmak sola/sağa SOL/SAG, açık el ZIPLA. Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır).
 
 ## Kullanılan görüntü işleme adımları
 1. **Ayna çevirme ve ROI:** kare yatay çevrilir, sadece elin konduğu kutu işlenir.
@@ -58,7 +67,8 @@ Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır)
 ## Durum
 - [x] 1. gün: Kamera ve ten rengi segmentasyonu (`el_maskesi.py`)
 - [x] 2. gün: Kontur ve parmak sayma, jest tanıma (`jest.py`)
-- [x] 3. gün: pygame oyunu ve jestle kontrol (`oyun.py`)
+- [x] 3. gün: pygame oyunu ve jestle kontrol (şimdi `oyun_kupkacis.py`)
+- [x] Oyun taş-kağıt-makasa çevrildi, klavye yedeği, maç sistemi ve testler eklendi (`oyun.py`, `test_oyun.py`)
 
 ## Dosyalar ve ayrıntılar
 
@@ -86,18 +96,26 @@ Neden arka plan çıkarma: kahverengi kapı ya da ahşap dolap gibi eşyalar ten
    - 2 parmak da dahil, çünkü yumruktan yana açılan başparmak ile yumruk arasındaki dar açı bazen parmak arası sayılır.
 6. Titremeyi azaltmak için son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`).
 
-### `oyun.py`: Oyun (3. gün)
+### `oyun.py`: Taş-kağıt-makas
 Kamera ve oyun aynı döngüde çalışır. Her karede sırasıyla:
-1. Kameradan kare alınır ve 320x240'a küçültülür; görüntü işleme hızlı olsun, oyun takılmasın diye.
-2. `el_maskesi.py` ve `jest.py` fonksiyonlarıyla jest bulunur.
-3. Jest komuta çevrilir: SOL/SAG yatay hareket, ZIPLA zıplama, DUR/YOK sabit kalma. Basılı bir ok tuşu ya da boşluk varsa jestin yerine geçer.
-4. Oyuncu hareket ettirilir (yerçekimi, zıplama), engeller ilerletilir, çarpışma kontrol edilir (`colliderect`).
-5. Sahne, skor, kamera önizlemesi ve jest yazısı çizilir.
+1. Kameradan kare alınır ve 320x240'a küçültülür; görüntü işleme hızlı olsun, oyun takılmasın diye. Kare alınamazsa oyun çökmez, o kare TANINMADI sayılır.
+2. `el_maskesi.py` ile maske, `jest.py` ile parmak sayısı bulunur. `hamle_bul` parmak sayısını hamleye çevirir (0 → TAŞ, 5 → KAĞIT, 2 → MAKAS).
+3. Hamle son 8 karelik bir kuyruğa (`deque`) eklenir. Ekranda yazan "Algılanan" hamle bu 8 karenin çoğunluk oyudur (`Counter`). Tek karelik yanlış algılama sonucu değiştirmez.
+4. Geri sayım bittiği karede ("AT!") bu çoğunluk hamlesi kilitlenir.
+5. Bilgisayarın hamlesi turun **başında** `random.choice` ile seçilir. Oyuncunun hamlesine hiç bakılmaz, yalnızca "AT!" anında gösterilir; yani bilgisayar hile yapamaz.
+6. `kazanani_bul` sonucu bulur (taş makası, makas kağıdı, kağıt taşı yener), skor güncellenir.
 
-Zorluk ayarları (`oyun.py` başındaki sabitler):
-- İlk engel oyun başladıktan 2,5 saniye sonra gelir.
-- İki zemin engeli arasında en az 2 saniye olur. Zıplama ~1,1 saniye, jestin algılanması ~0,5 saniye sürdüğü için art arda gelen iki kutu artık her zaman aşılabilir. Bu sürede yeni engel gerekirse yukarıdan düşen blok gelir.
-- Engeller zamanla hızlanır ve sıklaşır, ama yavaşça (60 saniyede bir kat) ve en fazla 1,8 katına kadar.
-- Engel konumları ondalıklı tutulur (`pygame.FRect`), böylece farklı hızdaki iki kutu yuvarlama yüzünden birbirine yetişmez.
+Oyun aşamaları: BASLANGIC → GERI_SAYIM → SONUC (2 sn) → yeni tur, ya da TEKRAR (hamle tanınmadıysa) → yeni tur. Biri 3 puana ulaşınca MAC_BITTI. Süreler ve maç puanı dosyanın başındaki sabitlerle değiştirilebilir.
 
-Kamera karanlıkta 30 FPS veremezse oyunun yavaşlamaması için hareketler geçen süreyle ölçeklenir.
+### `test_oyun.py`: Testler
+`python -m unittest test_oyun -v` ile çalışır, kamera gerekmez. Neleri kontrol eder:
+- 9 hamle çiftinin hepsi için kazanan
+- parmak sayısından hamle eşlemesi
+- son 8 karenin çoğunluk oyu ve klavyenin kameranın yerine geçmesi
+- tur akışı: "AT!"tan önce kilitlenmeme, beraberliğin puan vermemesi, TANINMADI turunun sayılmaması
+- bilgisayar hamlesinin turun başında seçilip değişmemesi
+- maçın 3 puanda bitmesi
+- çizilmiş (sentetik) el maskelerinden yumruk, açık avuç ve iki parmağın doğru hamleye çevrilmesi
+
+### `oyun_kupkacis.py`: Eski küp kaçış oyunu (3. gün)
+Sağdan gelen ve yukarıdan düşen engellerden jestlerle (SOL/SAG/ZIPLA/DUR) kaçılır. `python oyun_kupkacis.py` ile hâlâ çalışır.
