@@ -18,9 +18,11 @@ Not: Orijinal `pygame` paketinin Python 3.14 için hazır sürümü olmadığın
 | `python el_maskesi.py` | El maskesi ayar aracı: HSV slider'ları ve açıklama paneli |
 
 Oyunda:
-1. Elin kameradaki yeşil kutuda **değilken** `B` tuşuna bas. Kutunun boş hali arka plan olarak kaydedilir.
-2. Elini kutuya koy ve jestlerle oyna. Sağ üst köşede kamera önizlemesi ve algılanan jest görünür.
-3. Çarpınca oyun biter. `R` ile yeniden başlanır, `ESC` ile çıkılır.
+1. Program açılınca oyun hemen başlamaz, adımları gösteren bir başlangıç ekranı gelir.
+2. Elin kameradaki yeşil kutuda **değilken** `B` tuşuna bas. Kutunun boş hali arka plan olarak kaydedilir.
+3. Elini kutuya koyup jestleri dene. Sağ üst köşede kamera önizlemesi ve algılanan jest görünür.
+4. Hazır olunca `ENTER`'a bas, oyun başlar.
+5. Çarpınca oyun biter. `R` ile yeniden başlanır, `ESC` ile çıkılır.
 4. Klavye yedeği: sol/sağ ok ile hareket, boşluk veya yukarı ok ile zıplama. Kamera yoksa oyun yine açılır, klavyeyle oynanır.
 
 İpuçları: yüzünü kutunun dışında tut (yüz de ten rengindedir ve hareket eder). Arka plan düz ve açık renkli olursa en iyi sonuç alınır. Maske iyi değilse önce `python el_maskesi.py` ile ayarlara bak.

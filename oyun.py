@@ -6,9 +6,12 @@ Akış (her karede, tek döngüde):
   -> engelleri ilerlet -> çarpışma kontrolü -> ekranı çiz
 
 Oyun: sağdan gelen ve yukarıdan düşen engellerden kaç. Skor = hayatta kalma süresi.
+Program açılınca oyun hemen başlamaz: önce arka planı kaydetmek ve jestleri denemek
+için başlangıç ekranı gelir, ENTER ile başlanır.
 
 Çalıştır:  python oyun.py
-Tuşlar:    B = arka planı kaydet (elin kutuda DEĞİLKEN), R = yeniden başla, ESC = çıkış
+Tuşlar:    B = arka planı kaydet (elin kutuda DEĞİLKEN), ENTER = oyunu başlat,
+           R = yeniden başla, ESC = çıkış
            Klavye yedeği: sol/sağ ok = hareket, boşluk veya yukarı ok = zıpla
 """
 import random
@@ -191,12 +194,48 @@ def oyunu_ciz(ekran, yazi, buyuk_yazi, durum, onizleme, jest, kamera_var, arka_p
     # Klavye yardımı (sol üst, skorun altında)
     ekran.blit(yazi.render("Ok tuşları + boşluk da çalışır", True, SIYAH), (10, 40))
 
-    # Oyun bitti ekranı
+    # Oyun bitti ekranı (başlangıç ekranı ayrıca baslangic_ekrani_ciz ile çizilir)
     if durum["bitti"]:
         mesaj = buyuk_yazi.render(f"Oyun bitti! Skor: {durum['skor']:.1f} sn", True, ENGEL_RENGI)
         alt_mesaj = yazi.render("R: yeniden başla   ESC: çıkış", True, SIYAH)
         ekran.blit(mesaj, mesaj.get_rect(center=(GENISLIK // 2, YUKSEKLIK // 2 - 20)))
         ekran.blit(alt_mesaj, alt_mesaj.get_rect(center=(GENISLIK // 2, YUKSEKLIK // 2 + 25)))
+
+
+def baslangic_ekrani_ciz(ekran, yazi, buyuk_yazi, kamera_var, arka_plan_var):
+    """Oyun başlamadan önce adımları gösteren paneli çizer (sahnenin üstüne).
+
+    Panel sol tarafa çizilir ki sağ üstteki kamera önizlemesi görünmeye devam etsin
+    ve oyuncu jestlerini başlamadan deneyebilsin.
+    """
+    if kamera_var:
+        if arka_plan_var:
+            arka_plan_satiri = ("Arka plan: KAYITLI (gerekirse B ile yenile)", (120, 255, 120))
+        else:
+            arka_plan_satiri = ("Arka plan: henüz kaydedilmedi", (255, 120, 120))
+        satirlar = [
+            ("1) Elini kameradaki yeşil kutudan çek", BEYAZ),
+            ("2) B tuşuna bas: kutunun boş hali kaydedilir", BEYAZ),
+            arka_plan_satiri,
+            ("3) Elini kutuya koy, jestleri dene (sağ üstte görünür)", BEYAZ),
+            ("   Yumruk: dur   Parmak sola/sağa: git   Açık el: zıpla", (200, 200, 200)),
+            ("4) Hazır olunca ENTER'a bas", (255, 220, 0)),
+        ]
+    else:
+        satirlar = [
+            ("Kamera bulunamadı: klavye ile oynanır", (255, 120, 120)),
+            ("Sol/sağ ok: hareket   Boşluk veya yukarı ok: zıpla", BEYAZ),
+            ("Hazır olunca ENTER'a bas", (255, 220, 0)),
+        ]
+
+    # Yarı saydam koyu panel (yüksekliği satır sayısına göre): arkadaki sahne hafif görünsün
+    panel = pygame.Surface((560, 90 + len(satirlar) * 34), pygame.SRCALPHA)
+    panel.fill((0, 0, 0, 170))
+    ekran.blit(panel, (10, 80))
+
+    ekran.blit(buyuk_yazi.render("El Jestleriyle Oyun", True, BEYAZ), (30, 95))
+    for i, (metin, renk) in enumerate(satirlar):
+        ekran.blit(yazi.render(metin, True, renk), (30, 160 + i * 34))
 
 
 def main():
@@ -211,6 +250,7 @@ def main():
     arka_plan = None
     gecmis = deque(maxlen=PENCERE)   # jest yumuşatma için son 7 kare
     durum = yeni_oyun()
+    basladi = False  # ENTER'a basılana kadar başlangıç ekranı gösterilir, oyun ilerlemez
     jest, onizleme, temiz_roi = "YOK", None, None
 
     calisiyor = True
@@ -226,7 +266,11 @@ def main():
             elif olay.type == pygame.KEYDOWN:
                 if olay.key == pygame.K_ESCAPE:
                     calisiyor = False
-                elif olay.key == pygame.K_r:
+                elif olay.key in (pygame.K_RETURN, pygame.K_KP_ENTER) and not basladi:
+                    # Oyunu başlat: süre ve engel zamanlayıcısı bu andan itibaren işler
+                    durum = yeni_oyun()
+                    basladi = True
+                elif olay.key == pygame.K_r and basladi:
                     durum = yeni_oyun()
                 elif olay.key == pygame.K_b and temiz_roi is not None:
                     arka_plan = arka_plan_kaydet(temiz_roi)
@@ -250,10 +294,13 @@ def main():
         if tuslar[pygame.K_SPACE] or tuslar[pygame.K_UP]:
             zipla = True
 
-        # 5) Oyunu ilerlet ve çiz
-        oyunu_guncelle(durum, yatay, zipla, olcek)
+        # 5) Oyunu ilerlet (sadece başladıysa) ve çiz
+        if basladi:
+            oyunu_guncelle(durum, yatay, zipla, olcek)
         oyunu_ciz(ekran, yazi, buyuk_yazi, durum, onizleme, jest,
                   kamera is not None, arka_plan is not None)
+        if not basladi:
+            baslangic_ekrani_ciz(ekran, yazi, buyuk_yazi, kamera is not None, arka_plan is not None)
         pygame.display.flip()
 
     if kamera is not None:
