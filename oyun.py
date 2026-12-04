@@ -36,6 +36,20 @@ YERCEKIMI = 1          # her karede dikey hıza eklenir, oyuncuyu aşağı çeke
 # tek bir uzun takılmada engeller oyuncunun içinden atlayıp geçmesin.
 MAX_OLCEK = 3
 
+# --- Zorluk ayarları (oyunu kolaylaştırmak/zorlaştırmak için bunlarla oyna) ---
+ILK_ENGEL_SURESI = 2.5        # oyun başladıktan kaç saniye sonra ilk engel gelsin
+ENGEL_ARALIGI = (1.2, 2.2)    # iki engel arasındaki süre (sn), bu aralıkta rastgele
+# Zemin engelleri arasında en az bu kadar süre olsun. Zıplama havada ~1,1 sn sürer,
+# jesti değiştirmek (açık el) ve yumuşatma da ~0,5 sn gecikme ekler; daha kısa arayla
+# gelen iki zemin engelinin ikincisinden kaçmak imkânsız olur. Süre dolmadıysa
+# zemin engeli yerine yukarıdan blok düşer.
+ZEMIN_ENGEL_ARALIGI = 2.0
+ZEMIN_ENGEL_HIZI = 5          # sağdan gelen kutunun hızı (piksel/kare, zorluk 1'de)
+DUSEN_ENGEL_HIZI = 4          # yukarıdan düşen bloğun hızı (piksel/kare, zorluk 1'de)
+ZEMIN_ENGEL_YUKSEKLIK = (25, 45)  # zemin engellerinin yüksekliği (piksel)
+ZORLUK_ARTIS_SURESI = 60      # her bu kadar saniyede engeller bir kat hızlanır
+MAX_ZORLUK = 1.8              # zorluk bu değerin üstüne çıkmaz
+
 # --- Kamera ayarları ---
 # Küçük çözünürlük = görüntü işleme daha hızlı, oyun takılmaz.
 KAMERA_BOYUT = (320, 240)
@@ -103,23 +117,32 @@ def yeni_oyun():
         "dikey_hiz": 0,
         "engeller": [],           # her engel: {"rect": Rect, "vx": yatay hız, "vy": dikey hız}
         "baslangic": time.time(),
-        "sonraki_engel": time.time() + 1.5,  # ilk engel 1,5 sn sonra gelsin
+        "sonraki_engel": time.time() + ILK_ENGEL_SURESI,
+        "son_zemin_engeli": 0.0,  # son zemin engelinin eklendiği an (aralık kontrolü için)
         "bitti": False,
         "skor": 0.0,
     }
 
 
-def engel_ekle(durum, zorluk):
-    """Rastgele bir engel ekler: ya sağdan gelen kutu ya da yukarıdan düşen blok."""
-    if random.random() < 0.5:
+def engel_ekle(durum, zorluk, simdi):
+    """Rastgele bir engel ekler: ya sağdan gelen kutu ya da yukarıdan düşen blok.
+
+    Son zemin engelinden beri ZEMIN_ENGEL_ARALIGI geçmediyse zemin engeli eklenmez,
+    yerine düşen blok gelir; böylece art arda kaçılamayacak iki kutu gelmez.
+    """
+    # FRect: konumu ondalıklı tutan dikdörtgen. Rect tam sayıya yuvarlar; o zaman 5,4 ve
+    # 5,5 piksel/kare hızlar 5 ve 6'ya dönüşür, arkadaki engel öndekine yetişebilir.
+    zemin_olabilir = simdi - durum["son_zemin_engeli"] >= ZEMIN_ENGEL_ARALIGI
+    if zemin_olabilir and random.random() < 0.5:
         # Sağdan gelen, zeminde duran kutu: üstünden zıplanır
-        yukseklik = random.randint(30, 60)
-        rect = pygame.Rect(GENISLIK, ZEMIN_Y - yukseklik, 30, yukseklik)
-        durum["engeller"].append({"rect": rect, "vx": -6 * zorluk, "vy": 0})
+        yukseklik = random.randint(*ZEMIN_ENGEL_YUKSEKLIK)
+        rect = pygame.FRect(GENISLIK, ZEMIN_Y - yukseklik, 30, yukseklik)
+        durum["engeller"].append({"rect": rect, "vx": -ZEMIN_ENGEL_HIZI * zorluk, "vy": 0})
+        durum["son_zemin_engeli"] = simdi
     else:
         # Yukarıdan düşen blok: sağa/sola kaçılır
-        rect = pygame.Rect(random.randint(20, GENISLIK - 60), -40, 40, 40)
-        durum["engeller"].append({"rect": rect, "vx": 0, "vy": 5 * zorluk})
+        rect = pygame.FRect(random.randint(20, GENISLIK - 60), -40, 40, 40)
+        durum["engeller"].append({"rect": rect, "vx": 0, "vy": DUSEN_ENGEL_HIZI * zorluk})
 
 
 def oyunu_guncelle(durum, yatay, zipla, olcek=1.0):
@@ -132,7 +155,8 @@ def oyunu_guncelle(durum, yatay, zipla, olcek=1.0):
         return
     simdi = time.time()
     durum["skor"] = simdi - durum["baslangic"]
-    zorluk = 1 + durum["skor"] / 30  # her 30 saniyede engeller bir kat daha hızlanır
+    # Zorluk zamanla yavaşça artar ama bir sınırı vardır (oyun kaçılamaz hale gelmesin)
+    zorluk = min(1 + durum["skor"] / ZORLUK_ARTIS_SURESI, MAX_ZORLUK)
     oyuncu = durum["oyuncu"]
 
     # 1) Yatay hareket: ekrandan çıkmasın diye kenarlarda sınırla
@@ -151,13 +175,13 @@ def oyunu_guncelle(durum, yatay, zipla, olcek=1.0):
 
     # 3) Zamanı gelince yeni engel ekle (zorluk arttıkça daha sık)
     if simdi >= durum["sonraki_engel"]:
-        engel_ekle(durum, zorluk)
-        durum["sonraki_engel"] = simdi + random.uniform(0.9, 1.8) / zorluk
+        engel_ekle(durum, zorluk, simdi)
+        durum["sonraki_engel"] = simdi + random.uniform(*ENGEL_ARALIGI) / zorluk
 
     # 4) Engelleri ilerlet, ekrandan çıkanları sil
     for engel in durum["engeller"]:
-        engel["rect"].x += round(engel["vx"] * olcek)
-        engel["rect"].y += round(engel["vy"] * olcek)
+        engel["rect"].x += engel["vx"] * olcek
+        engel["rect"].y += engel["vy"] * olcek
     durum["engeller"] = [e for e in durum["engeller"]
                          if e["rect"].right > 0 and e["rect"].top < ZEMIN_Y]
 

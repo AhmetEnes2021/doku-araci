@@ -94,4 +94,10 @@ Kamera ve oyun aynı döngüde çalışır. Her karede sırasıyla:
 4. Oyuncu hareket ettirilir (yerçekimi, zıplama), engeller ilerletilir, çarpışma kontrol edilir (`colliderect`).
 5. Sahne, skor, kamera önizlemesi ve jest yazısı çizilir.
 
-Engeller zamanla hızlanır ve sıklaşır. Kamera karanlıkta 30 FPS veremezse oyunun yavaşlamaması için hareketler geçen süreyle ölçeklenir.
+Zorluk ayarları (`oyun.py` başındaki sabitler):
+- İlk engel oyun başladıktan 2,5 saniye sonra gelir.
+- İki zemin engeli arasında en az 2 saniye olur. Zıplama ~1,1 saniye, jestin algılanması ~0,5 saniye sürdüğü için art arda gelen iki kutu artık her zaman aşılabilir. Bu sürede yeni engel gerekirse yukarıdan düşen blok gelir.
+- Engeller zamanla hızlanır ve sıklaşır, ama yavaşça (60 saniyede bir kat) ve en fazla 1,8 katına kadar.
+- Engel konumları ondalıklı tutulur (`pygame.FRect`), böylece farklı hızdaki iki kutu yuvarlama yüzünden birbirine yetişmez.
+
+Kamera karanlıkta 30 FPS veremezse oyunun yavaşlamaması için hareketler geçen süreyle ölçeklenir.
