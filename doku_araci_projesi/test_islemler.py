@@ -13,6 +13,8 @@ from doku_araci.haritalar import (ambient_occlusion, height_map, normal_map,
 from doku_araci.islemler import (gauss_bulanik, gauss_cekirdek_1d,
                                  gauss_cekirdek_2d, gri_tonlama,
                                  histogram_esitle, konvolusyon, sobel)
+from doku_araci.onizleme import (aydinlat, isik_yonu, karsilastirma,
+                                  normal_rgb_coz, onizleme_verisi)
 
 RNG = np.random.default_rng(42)
 
@@ -216,6 +218,38 @@ def test_ao_cukurlar_karanlik():
     assert ao[15, 15] < 0.2 and np.isclose(ao[0, 0], 1.0)
     assert np.allclose(ambient_occlusion(np.full((8, 8), 0.5)), 1.0)   # düz: gölge yok
 
+
+# --------------------------------------------------- önizleme hesapları
+
+def test_lambert_aydinlatma():
+    duz = np.zeros((4, 4, 3))
+    duz[..., 2] = 1.0
+    renk = np.ones((4, 4, 3))
+    assert np.allclose(aydinlat(renk, duz, np.array([0.0, 0.0, 1.0])), 1.0)   # tepeden ışık
+    # ışık yüzeyin altından -> sadece ortam ışığı kalır
+    assert np.all(aydinlat(renk, duz, np.array([0.0, 0.0, -1.0])) < 0.2)
+    L = isik_yonu(100, 50, 50, 50, 50)                # fare sağda -> ışık +x
+    assert L[0] > 0 and np.isclose(L[1], 0) and L[2] > 0 and np.isclose(np.linalg.norm(L), 1)
+    assert isik_yonu(50, 0, 50, 50, 50)[1] > 0         # fare yukarıda -> ışık +y
+    assert np.allclose(normal_rgb_coz(np.array([[[128, 128, 255]]], dtype=np.uint8)),
+                       [0, 0, 1], atol=0.01)
+
+
+def test_karsilastirma_sade_duz_haritali_kabartmali():
+    """Tek renkli bir dokuda ortada bir tümsek: sade görüntü her yerde aynı
+    parlaklıkta olmalı (harita yok), haritalı görüntüde tümseğin ışığa bakan
+    yüzü karşı yüzünden daha parlak olmalı."""
+    y, x = np.mgrid[0:64, 0:64]
+    tumsek = np.exp(-((x - 32) ** 2 + (y - 32) ** 2) / (2 * 8.0 ** 2))
+    rgb = np.full((64, 64, 3), 150, dtype=np.uint8)
+    veri = onizleme_verisi(rgb, tumsek, normal_map(tumsek, siddet=4.0))
+    isik = isik_yonu(100, 0, 0, 0, 100)                   # ışık sağdan (+x)
+    sade, haritali = karsilastirma(veri, isik)
+    assert np.allclose(sade, sade[0, 0])                  # sade: tamamen düz
+    h, w = haritali.shape[:2]
+    sag = haritali[h // 2, int(w * 0.62), 0]              # tümseğin sağ (ışığa bakan) yüzü
+    sol = haritali[h // 2, int(w * 0.38), 0]              # sol (gölgedeki) yüzü
+    assert sag > sol + 0.1
 
 
 # ------------------------------------------------------------------ hız

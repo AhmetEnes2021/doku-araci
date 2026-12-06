@@ -36,6 +36,7 @@ def arguman_ayristirici():
     p.add_argument("--agirliklar", type=float, nargs="+", default=list(VARSAYILAN_AGIRLIKLAR),
                    help="Sigmalara karşılık gelen ağırlıklar (varsayılan: 0.5 0.3 0.2)")
     p.add_argument("--ao-sigma", type=float, default=8.0, help="AO için bulanıklık sigması (varsayılan: 8)")
+    p.add_argument("--onizle", action="store_true", help="pygame ile ışık önizlemesi aç")
     return p
 
 
@@ -82,6 +83,11 @@ def main(argv=None):
         print(f"  {tur:<7}-> {yol}")
     print(f"Süre: {sure:.2f} sn")
 
+    if args.onizle:
+        from .onizleme import onizle
+        # Önizleme normal map'i her zaman OpenGL tarzı yorumlar.
+        normal_onizleme = normal_map(yukseklik, args.siddet, False, args.tile) if args.y_ters else normal
+        return onizle(rgb, yukseklik, normal_onizleme)
     return 0
 
 
