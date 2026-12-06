@@ -1,121 +1,186 @@
-# El Jestleriyle Oyun Kontrolü
+# Oyun Doku Aracı
 
-Dijital Görüntü Çözümleme dersi final projesi. Kameradan el jestleri tanınır ve bilgisayara karşı **taş-kağıt-makas** oynanır: yumruk taş, açık avuç kağıt, iki parmak makastır. İlk 3 puanı alan maçı kazanır.
+Dijital Görüntü Çözümleme dersi final projesi. Taş, tuğla, ahşap gibi bir materyal fotoğrafından **height map**, **normal map** ve isteğe bağlı **ambient occlusion (AO)** haritası üreten bir Python komut satırı aracıdır. Çıktılar Unity, Godot ve Unreal gibi oyun motorlarında doğrudan kullanılabilir.
 
-İlk sürümdeki küp kaçış oyunu (`oyun_kupkacis.py`) hâlâ duruyor. Yanlış jest algılamaları sürekli hareket isteyen o oyunu fazla zorlaştırdığı için ana oyun, tek bir jestin kilitlendiği taş-kağıt-makasa çevrildi.
+Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve Sobel gibi görüntü işleme adımlarının tamamı **NumPy ile elle yazılmıştır**; OpenCV, SciPy ya da scikit-image kullanılmaz.
 
-Kullanılanlar: Python, OpenCV (kamera ve görüntü işleme), NumPy, pygame-ce (oyun).
+| Girdi | Height map | Normal map | Ambient occlusion |
+|---|---|---|---|
+| ![Girdi](doku_araci_projesi/ornekler/tas.png) | ![Height](doku_araci_projesi/ornekler/cikti/tas_height.png) | ![Normal](doku_araci_projesi/ornekler/cikti/tas_normal.png) | ![AO](doku_araci_projesi/ornekler/cikti/tas_ao.png) |
+
+> **Bu dal hakkında:** `doku-araci` dalı projenin ilk aşamasını içerir: görüntü işleme çekirdeği ve komut satırı aracı. Işık önizlemesi gibi sonraki eklemeler bu dalda yoktur; projenin güncel hali `main` dalındadır. Bu README yalnızca bu dalda bulunanları anlatır.
+
+## Bu dalda neler var
+
+| Yol | İçerik |
+|---|---|
+| `doku_araci_projesi/doku_araci/islemler.py` | Elle yazılmış temel işlemler: gri tonlama, histogram ve histogram eşitleme, 2D konvolüsyon, Gaussian çekirdek ve bulanıklaştırma, yüksek geçiren filtre, Sobel |
+| `doku_araci_projesi/doku_araci/haritalar.py` | Height map, normal map ve ambient occlusion üretimi |
+| `doku_araci_projesi/doku_araci/__main__.py` | Komut satırı arayüzü (`python -m doku_araci`) |
+| `doku_araci_projesi/test_islemler.py` | 20 test; kamera ya da gerçek fotoğraf gerektirmez |
+| `doku_araci_projesi/ornekler/` | Sentetik taş dokusu (`tas.png`), onu üreten betik ve örnek çıktılar (`cikti/`) |
+| `doku_araci_projesi/requirements.txt` | Doku aracının bağımlılıkları |
+| `doku_araci_projesi/README.md` | İşlem hattının ve Unity kullanımının ayrıntılı anlatımı |
+| `el_maskesi.py`, `jest.py`, `oyun.py`, `oyun_kupkacis.py`, `test_oyun.py`, `requirements.txt` | Önceki proje olan el jesti oyununun dosyaları ([aşağıya bakın](#bu-daldaki-eski-el-jesti-oyunu-dosyaları)) |
+
+## Gereksinimler
+
+- **Python 3.9 veya üzeri** (3.14 ile denenmiştir)
+- **NumPy** ve **Pillow** (`requirements.txt` ile kurulur)
+
+Başka bir şey gerekmez: kamera, ekran kartı ya da internet bağlantısı kullanılmaz.
 
 ## Kurulum
-```
+
+```bash
+git clone https://github.com/AhmetEnes2021/doku-araci.git
+cd doku-araci
+git switch doku-araci
+
+cd doku_araci_projesi
 pip install -r requirements.txt
 ```
-Not: Orijinal `pygame` paketinin Python 3.14 için hazır sürümü olmadığından, aynı API'yi sunan topluluk sürümü `pygame-ce` kullanılır. Kodda yine `import pygame` yazılır.
 
-## Nasıl çalıştırılır
-| Komut | Ne açılır |
-|---|---|
-| `python oyun.py` | Taş-kağıt-makas oyunu (jest veya klavye ile) |
-| `python oyun_kupkacis.py` | Eski küp kaçış oyunu |
-| `python -m unittest test_oyun -v` | Oyun testleri (kamera gerekmez) |
-| `python jest.py` | Jest tanıma test modu: kontur, hull, parmak sayısı ve jest çizilir |
-| `python el_maskesi.py` | El maskesi ayar aracı: HSV slider'ları ve açıklama paneli |
+Paketleri sisteme değil de projeye özel kurmak isterseniz `pip install` komutundan önce bir sanal ortam açın:
 
-Oyunda:
-1. Program açılınca maç hemen başlamaz.
-2. Elin kameradaki yeşil kutuda **değilken** `B` tuşuna bas. Kutunun boş hali arka plan olarak kaydedilir.
-3. Elini kutuya koyup jestleri dene. Sağ alttaki kamera önizlemesinin üstünde algılanan hamle yazar.
-4. `ENTER` ile maçı başlat.
-5. Her turda ekranda "TAŞ... KAĞIT... MAKAS... AT!" geri sayımı olur (her kelime 0,7 sn). Geri sayım boyunca "Algılanan: ..." yazısı canlı güncellenir; yanlışsa elini düzelt.
-6. "AT!" anında hamlen kilitlenir ve bilgisayarın hamlesi açılır. Sonuç 2 saniye görünür (Kazandın / Kaybettin / Berabere), skor üstte güncellenir.
-7. Hamle tanınmadıysa tur sayılmaz, "Tekrar dene" yazar ve geri sayım yeniden başlar.
-8. İlk 3 puanı alan maçı kazanır, beraberlik puan vermez. Maç bitince `R` ile yeniden başlanır, `ESC` ile çıkılır.
+```bash
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+source .venv/bin/activate     # Linux / macOS
+```
 
-Klavye yedeği: geri sayım sırasında `R` = taş, `P` = kağıt, `S` = makas. Basılan tuş o turda kameranın yerine geçer. Kamera açılamazsa oyun hata vermeden açılır, ekranda "Kamera yok, klavye modu" yazar.
+## Çalıştırma
 
-İpuçları: yüzünü kutunun dışında tut (yüz de ten rengindedir ve hareket eder). Arka plan düz ve açık renkli olursa en iyi sonuç alınır. Maske iyi değilse önce `python el_maskesi.py` ile ayarlara bak.
+Tüm komutlar `doku_araci_projesi/` klasörünün içinden çalıştırılır.
 
-## Jest tablosu
-| El hareketi | Parmak sayısı | Hamle |
+```bash
+# Hazır örnek dokuyla deneme: cikti/ klasörüne tas_height.png, tas_normal.png, tas_ao.png yazar
+python -m doku_araci ornekler/tas.png --tile --ao
+
+# Kendi görselinizle (png, jpg ...)
+python -m doku_araci yol/tugla.jpg --cikti-klasoru cikti
+
+# Daha belirgin kabartma
+python -m doku_araci girdi.png --siddet 3.0
+
+# Harcı açık renkli tuğla: harç çukur olsun diye yüksekliği ters çevir
+python -m doku_araci tugla.jpg --ters
+
+# Unreal Engine için (DirectX tarzı normal map)
+python -m doku_araci girdi.png --y-ters
+
+# Tüm seçenekleri listele
+python -m doku_araci -h
+```
+
+**Çıktılar:** `<ad>_height.png` (gri), `<ad>_normal.png` (RGB) ve `--ao` verildiyse `<ad>_ao.png` (gri). Hepsi 8 bit PNG'dir ve girdiyle aynı boyuttadır. 512x512 bir görsel yaklaşık yarım saniyede, 1024x1024 bir görsel birkaç saniyede işlenir.
+
+### Parametreler
+
+| Parametre | Varsayılan | Açıklama |
 |---|---|---|
-| Yumruk | 0 | TAŞ |
-| Açık avuç | 5 | KAĞIT |
-| İki parmak (V) | 2 | MAKAS |
-| El yok, 1, 3 veya 4 parmak | - | TANINMADI (tur sayılmaz) |
+| `girdi` | (zorunlu) | Girdi görseli |
+| `--cikti-klasoru` | `cikti` | Çıktıların yazılacağı klasör; yoksa oluşturulur |
+| `--siddet` | `2.0` | Normal map şiddeti; büyüdükçe eğimler dikleşir |
+| `--ters` | kapalı | Yüksekliği ters çevirir (açık renk = çukur) |
+| `--tile` | kapalı | Döşenebilir mod: filtrelerde kenar dolgusu `wrap` olur (kapalıyken `reflect`) |
+| `--ao` | kapalı | Ambient occlusion haritasını da üretir |
+| `--ao-sigma` | `8` | AO'da çevre ortalaması için bulanıklık genişliği |
+| `--y-ters` | kapalı | Normal map'in yeşil kanalını çevirir (DirectX / Unreal) |
+| `--isik-temizle` / `--no-isik-temizle` | açık | Fotoğraftaki geniş ölçekli ışık ve gölge gradyanını temizler |
+| `--isik-sigma` | büyük kenar / 16 | Bundan büyük ölçekli parlaklık değişimleri "ışık" sayılıp silinir |
+| `--sigmalar` | `1 4 12` | Çok ölçekli detay için bulanıklık sigmaları (ince, orta, geniş) |
+| `--agirliklar` | `0.5 0.3 0.2` | Her sigmanın ağırlığı; sigmalarla aynı sayıda olmalıdır |
 
-Bilekle birlikte görünen yumruk bazen 1-2 parmak sayılır. Bu durumda `parmak_yonu` parmağın gerçekten uzanıp uzanmadığına bakar (avuç yarıçapının 1,7 katı kuralı); uzanmamışsa yumruktur ve TAŞ sayılır.
+### Örnek dokuyu yeniden üretme
 
-Eski küp oyunundaki hareket jestleri (`jest.py` içindeki `jest_bul`) da duruyor: yumruk DUR, tek parmak sola/sağa SOL/SAG, açık el ZIPLA. Sağ/sol, kullanıcının kendi sağı/soludur (kamera görüntüsü aynalanır).
+`ornekler/tas.png` telif sorunu olmasın diye kodla üretilmiş sentetik bir dokudur (Voronoi hücreleri ve bulanıklaştırılmış gürültü). Yeniden üretmek için:
 
-## Kullanılan görüntü işleme adımları
-1. **Ayna çevirme ve ROI:** kare yatay çevrilir, sadece elin konduğu kutu işlenir.
-2. **Gaussian bulanıklaştırma:** gürültü ve küçük parlamalar azaltılır.
-3. **BGR → HSV dönüşümü:** renk (H) parlaklıktan (V) ayrıldığı için ışık değişimine daha dayanıklıdır.
-4. **Eşikleme (`inRange`):** ten rengi aralığındaki pikseller beyaz yapılır.
-5. **Arka plan çıkarma (`absdiff` + eşik + `bitwise_and`):** ten rengindeki sabit eşyalar (kapı, dolap) elenir. Kamera parlaklığı kendiliğinden değiştirdiği için önce **pozlama dengeleme** yapılır: ten rengi olmayan piksellerde şimdiki kare ile arka plan arasındaki farkın ortancası (median) bulunur ve arka plana eklenir. Böylece kararıp aydınlanan duvar el sanılmaz. Işık doğrudan vuran deri neredeyse beyaz görünüp ten eşiğine girmediği için, parlak ve renksiz olup arka plandan farklı olan pikseller de el sayılır ("parlama" kuralı, `bitwise_or`).
-6. **Morfolojik açma ve kapama:** küçük lekeler silinir, el içindeki delikler doldurulur. Çekirdek boyutu görüntüyle orantılıdır (büyük kutuda 5x5, oyunda 3x3).
-7. **Kontur bulma (`findContours`):** en büyük beyaz bölge el kabul edilir.
-8. **Convex hull ve convexity defects:** parmak araları bulunur. Açısı 90°'den küçük (kosinüs teoremi) ve yeterince derin girintiler sayılır.
-9. **Doluluk oranı (kontur alanı / hull alanı):** hiç parmak arası yoksa yumruk ile tek parmak ayrılır.
-10. **Mesafe dönüşümü (`distanceTransform`):** avucun merkezi ve yarıçapı bulunur (avuca sığan en büyük daire). Parmak ucu merkezden yarıçapın 1,7 katından yakınsa uzanmış parmak yoktur, yumruk sayılır. Uzanmışsa merkezden uca giden okun açısıyla yön (SOL/SAG) belirlenir.
-11. **Zamansal yumuşatma:** son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`), titreme azalır.
+```bash
+python -m ornekler.ornek_doku_uret
+```
 
-## Ekran görüntüsü
-<!-- Oyunun ekran görüntüsünü buraya ekle: ![Oyun](ekran_goruntusu.png) -->
-*(Ekran görüntüsü eklenecek)*
+### Testler
 
-## Durum
-- [x] 1. gün: Kamera ve ten rengi segmentasyonu (`el_maskesi.py`)
-- [x] 2. gün: Kontur ve parmak sayma, jest tanıma (`jest.py`)
-- [x] 3. gün: pygame oyunu ve jestle kontrol (şimdi `oyun_kupkacis.py`)
-- [x] Oyun taş-kağıt-makasa çevrildi, klavye yedeği, maç sistemi ve testler eklendi (`oyun.py`, `test_oyun.py`)
+```bash
+python test_islemler.py
+```
 
-## Dosyalar ve ayrıntılar
+Sonunda `20/20 test geçti.` yazmalıdır. pytest kuruluysa `python -m pytest test_islemler.py` de çalışır. Testlerin kontrol ettikleri:
 
-### `el_maskesi.py`: El maskesi (1. gün)
-`python el_maskesi.py` ile çalışır.
-1. Elin yeşil kutuda **değilken** `b` tuşuna bas: kutunun boş hali arka plan olarak kaydedilir.
-2. Elini kutuya koy. "Ayarlar" penceresindeki slider'larla (Renk, Doygunluk, Parlaklık min/max) maskede sadece el beyaz kalana kadar oynat. Pencerenin altındaki panel hangi sorunda hangi slider'ın oynatılacağını gösterir.
-3. `q` veya `ESC` ile çık. Son ayarlar konsola yazılır.
+- Gri tonlama ağırlıkları (saf kırmızı, yeşil, mavi)
+- Hızlı konvolüsyonun, piksel piksel gezen çift döngülü basit bir referansla aynı sonucu vermesi
+- Gaussian çekirdeğinin toplamının 1 ve simetrik olması; ayrılabilir uygulamanın tam 2D çekirdekle aynı sonucu vermesi
+- Sobel'in dikey ve yatay kenarlarda beklenen gradyanı vermesi
+- Düz yüzeyde normal map'in her yerde (128, 128, 255) olması; eğimli yüzeyde doğru yöne eğilmesi; `--y-ters` davranışı
+- Tile modunda kenarların sürekli olması
+- Histogram eşitlemenin değerleri 0–255'e yayması
+- Aydınlatma temizlemenin ışık gradyanını silmesi, AO'nun çukurları karartması
+- 1024x1024 bir görselin kabul edilebilir sürede işlenmesi
 
-Neden arka plan çıkarma: kahverengi kapı ya da ahşap dolap gibi eşyalar ten rengiyle aynı renk aralığındadır, sadece renge bakınca el sanılırlar. Bu eşyalar hareket etmediği için kayıtlı boş kutudan farkları sıfıra yakındır ve elenirler. Kamera veya arka plan değişirse `b` ile yeniden kaydedilmelidir.
+## Nasıl çalışır
 
-### `jest.py`: Jest tanıma (2. gün)
-`python jest.py` ile test modu açılır (önce elin kutuda değilken `b`'ye bas). Ekranda yeşil kontur, mavi convex hull, kırmızı noktalarla parmak araları, sarı okla parmağın yönü, parmak sayısı ve jest adı görünür. Maske, `el_maskesi.py`'deki `maske_uret` fonksiyonuyla üretilir.
+Araç, "açık renk yüksek, koyu renk çukurdur" varsayımıyla fotoğrafın parlaklığını yüksekliğe çevirir, sonra bu yükseklikten yüzey eğimlerini hesaplar.
 
-İşlem sırası:
-1. `findContours` ile maskedeki en büyük kontur bulunur. Alanı maskenin %5'inden küçükse "el yok" sayılır.
-2. `convexHull` ile elin dışbükey zarfı, `convexityDefects` ile zarf ile kontur arasındaki girintiler (parmak araları) hesaplanır.
-3. Açısı 90°'den küçük (kosinüs teoremi) ve derinliği el yüksekliğinin %15'inden büyük olan girintiler sayılır. Parmak sayısı = girinti sayısı + 1.
-4. Hiç girinti yoksa doluluk oranına (kontur alanı / hull alanı) bakılır: 0,9'dan büyükse yumruk (0), değilse tek parmak (1).
-5. 1 veya 2 parmak varsa yön bulunur:
-   - Avucun merkezi ve yarıçapı mesafe dönüşümüyle (`cv2.distanceTransform`) bulunur. En büyük değer avucun ortasıdır, o değer de avuca sığan en büyük dairenin yarıçapıdır. Ağırlık merkezi yerine bu kullanılır, çünkü kutuya giren bilek ve kol ağırlık merkezini aşağı çeker.
-   - Merkezin üstündeki en uzak kontur noktası parmak ucu kabul edilir.
-   - Uç, merkezden yarıçapın 1,7 katından yakınsa dışarı taşan bir parmak yoktur: bu bir yumruktur (DUR). Bilekli yumruk doluluk testini geçemeyip 1 parmak sayıldığında bu kontrol düzeltir.
-   - Uzanmışsa, merkezden uca giden ok dikeyden 30°'den fazla yatmışsa, uç hangi taraftaysa o yön (SOL/SAG) seçilir.
-   - 2 parmak da dahil, çünkü yumruktan yana açılan başparmak ile yumruk arasındaki dar açı bazen parmak arası sayılır.
-6. Titremeyi azaltmak için son 7 karede en sık görülen jest kullanılır (`deque` + `Counter`).
+1. **Gri tonlama** (`0.299R + 0.587G + 0.114B`): Yükseklik tek bir sayı olduğu için renk tek kanala indirilir.
+2. **Aydınlatma temizleme** (görsel − geniş Gaussian bulanık hali + ortalama): Fotoğraftaki yavaş değişen ışık gradyanı yükseklik sanılmasın diye çıkarılır.
+3. **Histogram eşitleme**: Dar bir aralığa sıkışmış parlaklıklar birikimli histogramla 0–255'e yayılır; yükseklik farkları belirginleşir.
+4. **Çok ölçekli detay**: Farklı sigmalarla bulanıklaştırılmış sürümler ağırlıklı toplanır. Küçük sigma ince pürüzü, büyük sigma genel şekli taşır. Sonuç height map'tir.
+5. **Sobel**: Height map'in her pikselindeki yatay (gx) ve dikey (gy) eğim hesaplanır.
+6. **Normal hesabı**: `n = normalize(−gx·şiddet, −gy·şiddet, 1)`, renk için `(n·0.5 + 0.5)·255`. Düz yüzey (128, 128, 255) mavisi olur.
+7. **Ambient occlusion** (isteğe bağlı): Çevresinin ortalamasından alçak kalan pikseller çukur sayılır ve koyulaştırılır.
 
-### `oyun.py`: Taş-kağıt-makas
-Kamera ve oyun aynı döngüde çalışır. Her karede sırasıyla:
-1. Kameradan kare alınır ve 320x240'a küçültülür; görüntü işleme hızlı olsun, oyun takılmasın diye. Kare alınamazsa oyun çökmez, o kare TANINMADI sayılır.
-2. `el_maskesi.py` ile maske, `jest.py` ile parmak sayısı bulunur. `hamle_bul` parmak sayısını hamleye çevirir (0 → TAŞ, 5 → KAĞIT, 2 → MAKAS).
-3. Hamle son 8 karelik bir kuyruğa (`deque`) eklenir. Ekranda yazan "Algılanan" hamle bu 8 karenin çoğunluk oyudur (`Counter`). Tek karelik yanlış algılama sonucu değiştirmez.
-4. Geri sayım bittiği karede ("AT!") bu çoğunluk hamlesi kilitlenir.
-5. Bilgisayarın hamlesi turun **başında** `random.choice` ile seçilir. Oyuncunun hamlesine hiç bakılmaz, yalnızca "AT!" anında gösterilir; yani bilgisayar hile yapamaz.
-6. `kazanani_bul` sonucu bulur (taş makası, makas kağıdı, kağıt taşı yener), skor güncellenir.
+Her adımın ayrıntısı, konvolüsyonun nasıl hızlandırıldığı ve tile modunun açıklaması [doku_araci_projesi/README.md](doku_araci_projesi/README.md) dosyasındadır. Koddaki her fonksiyonun başında da ne yaptığını ve nedenini anlatan kısa bir açıklama vardır.
 
-Oyun aşamaları: BASLANGIC → GERI_SAYIM → SONUC (2 sn) → yeni tur, ya da TEKRAR (hamle tanınmadıysa) → yeni tur. Biri 3 puana ulaşınca MAC_BITTI. Süreler ve maç puanı dosyanın başındaki sabitlerle değiştirilebilir.
+## Kullanılanlar ve nedenleri
 
-### `test_oyun.py`: Testler
-`python -m unittest test_oyun -v` ile çalışır, kamera gerekmez. Neleri kontrol eder:
-- 9 hamle çiftinin hepsi için kazanan
-- parmak sayısından hamle eşlemesi
-- son 8 karenin çoğunluk oyu ve klavyenin kameranın yerine geçmesi
-- tur akışı: "AT!"tan önce kilitlenmeme, beraberliğin puan vermemesi, TANINMADI turunun sayılmaması
-- bilgisayar hamlesinin turun başında seçilip değişmemesi
-- maçın 3 puanda bitmesi
-- çizilmiş (sentetik) el maskelerinden yumruk, açık avuç ve iki parmağın doğru hamleye çevrilmesi
+| Ne | Ne için kullanıldı | Neden |
+|---|---|---|
+| **Python 3** | Projenin dili | Dersin dili; NumPy ile dizi işlemleri kısa ve okunaklı yazılır |
+| **NumPy** | Tüm görüntü işleme hesapları | Görsel bir sayı dizisidir; NumPy bu diziler üzerinde piksel döngüsü yazmadan, tek seferde işlem yapmayı sağlar |
+| **Pillow** | Yalnızca görsel dosyalarını okuma ve yazma | PNG/JPG açıp kaydetmek için; görüntü işleme için kullanılmaz |
+| **argparse** (Python ile gelir) | Komut satırı parametreleri | Ek kurulum gerektirmez, `-h` yardımını kendisi üretir |
 
-### `oyun_kupkacis.py`: Eski küp kaçış oyunu (3. gün)
-Sağdan gelen ve yukarıdan düşen engellerden jestlerle (SOL/SAG/ZIPLA/DUR) kaçılır. `python oyun_kupkacis.py` ile hâlâ çalışır.
+**Bilerek kullanılmayanlar:** OpenCV, SciPy ve scikit-image. Dersin amacı algoritmaların nasıl çalıştığını göstermek olduğu için `cv2.Sobel` ya da `cv2.GaussianBlur` gibi hazır fonksiyonlar yerine hepsi elle yazıldı.
+
+**Elle yazılan algoritmalar ve tercih edilen yöntemler:**
+
+- **Konvolüsyon, piksel döngüsü olmadan:** Çekirdeğin her hücresi için görselin kaydırılmış bir kopyası o hücrenin ağırlığıyla çarpılıp toplanır. Döngü pikseller üzerinde değil, çekirdek hücreleri üzerinde döner (3×3 için 9 tur); bu yüzden hızlıdır.
+- **Ayrılabilir Gaussian:** 2D Gaussian yerine önce satırlara, sonra sütunlara 1D çekirdek uygulanır. Sonuç aynıdır, işlem sayısı k² yerine 2k olur.
+- **Konvolüsyon tanımı:** Çekirdek ters çevrilmez (matematikte korelasyon). Gaussian simetrik olduğu için sonuç değişmez; Sobel çekirdekleri bu tanıma göre yazılmıştır.
+- **Y ekseni yukarı:** Sobel'de gy "üst − alt" olarak hesaplanır, çünkü Unity ve Godot'un beklediği OpenGL tarzı normal map'lerde yeşil kanal yukarıyı gösterir.
+- **Kenar dolgusu:** Normalde `reflect`, `--tile` açıkken `wrap`. Wrap ile doku yan yana dizildiğinde ek yeri oluşmaz.
+
+## Unity'de kullanım
+
+1. `<ad>_normal.png`: Inspector'da **Texture Type = Normal map**.
+2. `<ad>_height.png` ve `<ad>_ao.png`: **sRGB (Color Texture) kapalı**; bunlar renk değil, veridir.
+3. Materyalde (Standard ya da URP/HDRP Lit): Normal Map, Height Map (parallax değeri yaklaşık 0.02) ve Occlusion alanlarına atayın.
+4. Doku tekrarlanacaksa aracı `--tile` ile çalıştırın.
+
+Unity ve Godot OpenGL tarzı normal map bekler; varsayılan çıktı doğrudur. Unreal Engine için `--y-ters` kullanın.
+
+## Sınırlılıklar
+
+- **Tek fotoğraftan gerçek derinlik çıkmaz.** Parlaklık yükseklik gibi yorumlanır; bu bir varsayımdır, ölçüm değildir.
+- **Renk ile yükseklik her zaman uyuşmaz.** Açık renk harç ya da koyu lekeler yanlış yükseklik verir; `--ters` yalnızca bütün görseli çevirir.
+- **Fotoğraftaki sert gölgeler çukur sanılır.** Aydınlatma temizleme yalnızca geniş ölçekli gradyanları siler.
+- **Siluet düz kalır.** Normal ve parallax yalnızca ışığı değiştirir, geometriyi değil.
+- AO basit bir yaklaşımdır; ışın tabanlı gerçek ortam gölgesi hesaplamaz.
+
+## Bu daldaki eski el jesti oyunu dosyaları
+
+Bu dal, önceki proje olan el jesti oyununun bulunduğu `main`'den açıldığı için o projenin dosyaları kök klasörde durmaktadır. Doku aracıyla bir bağlantıları yoktur ve doku aracı bunlar olmadan çalışır.
+
+| Dosya | İçerik |
+|---|---|
+| `oyun.py` | Kameradan el jestleriyle oynanan taş-kağıt-makas oyunu |
+| `oyun_kupkacis.py` | İlk sürümdeki küp kaçış oyunu |
+| `jest.py` | Jest tanıma (kontur, parmak sayısı) |
+| `el_maskesi.py` | Ten rengi maskesi ve ayar aracı |
+| `test_oyun.py` | Oyun testleri |
+| `requirements.txt` (kökte) | Oyunun bağımlılıkları: `opencv-python`, `numpy`, `pygame-ce` |
+
+Çalıştırmak için kök klasörde `pip install -r requirements.txt` ve ardından `python oyun.py`; testler için `python -m unittest test_oyun -v`. Oyun için kamera gerekir; kamera yoksa klavye moduyla açılır.
+
+Oyunun kendi belgeleri ve tam geçmişi `arsiv/el-jest-oyunu` dalındadır; `main` dalından bu dosyalar kaldırılmıştır.
