@@ -1,6 +1,6 @@
-"""Telif sorunu olmayan sentetik bir taş dokusu üretir (ornekler/tas.png).
+"""Telif sorunu olmayan sentetik bir taş dokusu üretir (examples/stone.png).
 
-Çalıştırma (doku_araci_projesi klasöründen):  python -m ornekler.ornek_doku_uret
+Çalıştırma (texture_tool_project klasöründen):  python -m examples.generate_sample_texture
 
 Yöntem: Rastgele merkez noktalarıyla Voronoi hücreleri = taşlar. Bir pikselin
 en yakın iki merkeze uzaklık farkı küçükse iki taşın sınırındadır -> koyu harç.
@@ -13,7 +13,7 @@ import os
 import numpy as np
 from PIL import Image
 
-from doku_araci.islemler import gauss_bulanik, normalize_0_1
+from texture_tool.operations import gauss_bulanik, normalize_0_1
 
 BOYUT = 512
 TAS_SAYISI = 36
@@ -58,6 +58,6 @@ def tas_dokusu(boyut=BOYUT, tas_sayisi=TAS_SAYISI, tohum=7):
 
 if __name__ == "__main__":
     klasor = os.path.dirname(os.path.abspath(__file__))
-    yol = os.path.join(klasor, "tas.png")
+    yol = os.path.join(klasor, "stone.png")
     Image.fromarray(tas_dokusu()).save(yol)
     print(f"Örnek doku kaydedildi: {yol}")

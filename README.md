@@ -1,12 +1,18 @@
-# Oyun Doku Aracı
+# Oyun Doku Aracı · Game Texture Tool
+
+**[Türkçe](#türkçe) · [English](#english)**
+
+| Girdi / Input | Height map | Normal map | Ambient occlusion |
+|---|---|---|---|
+| ![Input](texture_tool_project/examples/stone.png) | ![Height](texture_tool_project/examples/output/stone_height.png) | ![Normal](texture_tool_project/examples/output/stone_normal.png) | ![AO](texture_tool_project/examples/output/stone_ao.png) |
+
+---
+
+# Türkçe
 
 Dijital Görüntü Çözümleme dersi final projesi. Taş, tuğla, ahşap gibi bir materyal fotoğrafından **height map**, **normal map** ve isteğe bağlı **ambient occlusion (AO)** haritası üreten bir Python aracıdır. Çıktılar Unity, Godot ve Unreal gibi oyun motorlarında doğrudan kullanılabilir.
 
 Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve Sobel gibi görüntü işleme adımlarının tamamı **NumPy ile elle yazılmıştır**; ana kodda OpenCV, SciPy ya da scikit-image kullanılmaz.
-
-| Girdi | Height map | Normal map | Ambient occlusion |
-|---|---|---|---|
-| ![Girdi](doku_araci_projesi/ornekler/tas.png) | ![Height](doku_araci_projesi/ornekler/cikti/tas_height.png) | ![Normal](doku_araci_projesi/ornekler/cikti/tas_normal.png) | ![AO](doku_araci_projesi/ornekler/cikti/tas_ao.png) |
 
 ## İçindekiler
 
@@ -39,18 +45,21 @@ Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve S
 Komut yazmadan kurmak ve çalıştırmak için depo kökündeki `.bat` dosyalarına çift tıklamak yeterlidir. Önce bilgisayarda [Python 3.9 veya üzeri](https://www.python.org/downloads/) kurulu olmalıdır; Python kurulurken "Add python.exe to PATH" kutusunu işaretleyin.
 
 1. Depoyu indirin: GitHub'da **Code → Download ZIP** ile indirip klasöre çıkarın ya da `git clone https://github.com/AhmetEnes2021/doku-araci.git` komutunu kullanın.
-2. **`kurulum.bat`** dosyasına çift tıklayın. Bu işlem bir kez yapılır.
-3. **`calistir.bat`** dosyasına çift tıklayın; arayüz açılır.
+2. **`install.bat`** dosyasına çift tıklayın. Bu işlem bir kez yapılır.
+3. **`run.bat`** dosyasına çift tıklayın; arayüz açılır.
 
 | Dosya | Ne yapar |
 |---|---|
-| `kurulum.bat` | Projeye özel bir sanal ortam (`doku_araci_projesi\.venv`) oluşturur ve `requirements.txt` içindeki paketleri (numpy, pillow, pygame-ce) oraya kurar. Sistemdeki Python paketlerine dokunmaz. İsteğe bağlı olarak OpenCV'yi de kurmayı sorar. İnternet bağlantısı gerekir. Yeniden çalıştırmak zararsızdır. |
-| `calistir.bat` | Sekmeli arayüzü açar. Arayüz kapanana kadar siyah komut penceresi açık kalır; hata olursa mesajı orada görünür. |
-| `testler.bat` | Testleri ve OpenCV karşılaştırmasını çalıştırıp sonuçları gösterir. OpenCV kurulu değilse o adım atlanır. |
+| `install.bat` | Projeye özel bir sanal ortam (`texture_tool_project\.venv`) oluşturur ve `requirements.txt` içindeki paketleri (numpy, pillow, pygame-ce) oraya kurar. Sistemdeki Python paketlerine dokunmaz. İsteğe bağlı olarak OpenCV'yi de kurmayı sorar. İnternet bağlantısı gerekir. Yeniden çalıştırmak zararsızdır. |
+| `run.bat` | Sekmeli arayüzü açar. Arayüz kapanana kadar siyah komut penceresi açık kalır; hata olursa mesajı orada görünür. |
+| `test.bat` | Testleri ve OpenCV karşılaştırmasını çalıştırıp sonuçları gösterir. OpenCV kurulu değilse o adım atlanır. |
+| `uninstall.bat` | `install.bat`'ın kurduklarını geri alır: sanal ortamı ve Python önbellek klasörlerini (`__pycache__`) siler. Silmeden önce onay ister. Proje dosyalarına, örneklere, ürettiğiniz haritalara ve sistemdeki Python'a dokunmaz. |
 
-`calistir.bat` ve `testler.bat` sanal ortam varsa onu kullanır. Sanal ortam yoksa sistemdeki Python'u dener; gerekli paketler orada da yoksa önce `kurulum.bat` dosyasını çalıştırmanızı söyler.
+`run.bat` ve `test.bat` sanal ortam varsa onu kullanır. Sanal ortam yoksa sistemdeki Python'u dener; gerekli paketler orada da yoksa önce `install.bat` dosyasını çalıştırmanızı söyler.
 
-Kurulumu sıfırlamak için `doku_araci_projesi\.venv` klasörünü silip `kurulum.bat` dosyasını yeniden çalıştırın.
+**Neden sanal ortam?** Paketler yalnızca bu proje için, proje klasörünün içine kurulur. Böylece bilgisayardaki başka projelerin paket sürümleri değişmez, klasik `pygame` ile `pygame-ce` çakışmaz, yönetici izni gerekmez ve kurulum `uninstall.bat` ile iz bırakmadan geri alınır.
+
+Projeyi tamamen kaldırmak için `uninstall.bat` çalıştırdıktan sonra proje klasörünü silmeniz yeterlidir.
 
 Linux ve macOS'ta ya da komut satırını tercih ediyorsanız [Elle kurulum](#elle-kurulum) bölümüne bakın.
 
@@ -63,7 +72,7 @@ Linux ve macOS'ta ya da komut satırını tercih ediyorsanız [Elle kurulum](#el
 | **Pillow** | Evet | Görsel dosyalarını okuma ve yazma; arayüzde görselleri gösterme |
 | **pygame-ce** | Yalnızca `--onizle` için | Komut satırından açılan ışık önizleme penceresi |
 | **tkinter** | Yalnızca arayüz için | Sekmeli masaüstü arayüzü. Windows ve macOS'ta Python ile birlikte gelir; Linux'ta `sudo apt install python3-tk` ile kurulur |
-| **opencv-python** | Hayır (isteğe bağlı) | Yalnızca `dogrulama_opencv.py` karşılaştırması; kurulu değilse o adım atlanır |
+| **opencv-python** | Hayır (isteğe bağlı) | Yalnızca `verify_opencv.py` karşılaştırması; kurulu değilse o adım atlanır |
 
 NumPy, Pillow ve pygame-ce `requirements.txt` ile kurulur. Aracı çalıştırmak için kamera, ekran kartı ya da internet bağlantısı gerekmez; internet yalnızca paketleri kurarken kullanılır.
 
@@ -71,11 +80,11 @@ NumPy, Pillow ve pygame-ce `requirements.txt` ile kurulur. Aracı çalıştırma
 
 ## Elle kurulum
 
-Windows'ta `kurulum.bat` bu adımları sizin yerinize yapar. Elle kurmak için:
+Windows'ta `install.bat` bu adımları sizin yerinize yapar. Elle kurmak için:
 
 ```bash
 git clone https://github.com/AhmetEnes2021/doku-araci.git
-cd doku-araci/doku_araci_projesi
+cd doku-araci/texture_tool_project
 pip install -r requirements.txt
 ```
 
@@ -93,19 +102,19 @@ OpenCV karşılaştırmasını da çalıştırmak isterseniz ayrıca:
 pip install opencv-python
 ```
 
-> Aşağıdaki tüm komutlar `doku_araci_projesi/` klasörünün içinden çalıştırılır. `kurulum.bat` ile kurduysanız komutları çalıştırmadan önce o klasörde `.venv\Scriptsctivate` yazarak sanal ortamı etkinleştirin.
+> Aşağıdaki tüm komutlar `texture_tool_project/` klasörünün içinden çalıştırılır. `install.bat` ile kurduysanız komutları çalıştırmadan önce o klasörde `.venv\Scripts\activate` yazarak sanal ortamı etkinleştirin.
 
 ## Arayüzle kullanım
 
-Windows'ta `calistir.bat` dosyasına çift tıklayın ya da komut satırından:
+Windows'ta `run.bat` dosyasına çift tıklayın ya da komut satırından:
 
 ```bash
-python -m doku_araci.arayuz
+python -m texture_tool.gui
 ```
 
 Pencere açılınca örnek taş dokusu kendiliğinden yüklenir ve işlenir. Kendi görselinizi kullanmak için "Görsel seç…" düğmesine basın, parametreleri ayarlayıp "Haritaları üret" deyin, sonra "Klasöre kaydet…" ile çıktıları yazdırın.
 
-![İşlem Adımları sekmesi](belgeler/arayuz_islem_adimlari.png)
+![İşlem Adımları sekmesi](docs/gui_pipeline_steps.png)
 
 | Sekme | İçerik |
 |---|---|
@@ -113,39 +122,39 @@ Pencere açılınca örnek taş dokusu kendiliğinden yüklenir ve işlenir. Ken
 | 2. İşlem Adımları | Her ara adımın görseli ve neden yapıldığı: gri tonlama, aydınlatma temizleme, eşitleme öncesi ve sonrası histogram, ölçekler, Sobel gx/gy, normal, AO |
 | 3. Işık Önizleme | Fareyle ışığı gezdirme; 1–4 modları, 4 = sade doku ile haritalı hali yan yana |
 | 4. Döşeme Kontrolü | Seçilen haritayı 2x2, 3x3 ya da 4x4 döşeyerek ek yeri kontrolü |
-| 5. Testler | `test_islemler.py` çalıştırılır, sonuçlar renkli gösterilir |
+| 5. Testler | `test_operations.py` çalıştırılır, sonuçlar renkli gösterilir |
 | 6. OpenCV Doğrulama | Doğruluk ve hız tabloları |
 | 7. Unity'de Kullanım | Unity'ye aktarma adımları, normal map yönü, sınırlılıklar |
 
 **Işık Önizleme sekmesi.** Fareyi görselin üstünde gezdirdikçe ışık fare yönünden gelir. Karşılaştırma modunda solda haritasız sade doku, sağda normal map ile aydınlatılmış ve height map'ten türetilen AO eklenmiş hali aynı ışık altında görünür:
 
-![Işık Önizleme sekmesi](belgeler/arayuz_isik_onizleme.png)
+![Işık Önizleme sekmesi](docs/gui_light_preview.png)
 
 Arayüzde görüntü işleme yapılmaz; komut satırıyla aynı fonksiyonları çağırır ve sonuçları gösterir. Uzun süren işler arka planda çalıştığı için pencere donmaz.
 
 ## Komut satırıyla kullanım
 
 ```bash
-# Hazır örnek dokuyla deneme: cikti/ klasörüne tas_height.png, tas_normal.png, tas_ao.png yazar
-python -m doku_araci ornekler/tas.png --tile --ao
+# Hazır örnek dokuyla deneme: output/ klasörüne stone_height.png, stone_normal.png, stone_ao.png yazar
+python -m texture_tool examples/stone.png --tile --ao
 
 # Kendi görselinizle (png, jpg ...)
-python -m doku_araci yol/tugla.jpg --cikti-klasoru cikti
+python -m texture_tool yol/tugla.jpg --cikti-klasoru output
 
 # Daha belirgin kabartma
-python -m doku_araci girdi.png --siddet 3.0
+python -m texture_tool girdi.png --siddet 3.0
 
 # Harcı açık renkli tuğla: harç çukur olsun diye yüksekliği ters çevir
-python -m doku_araci tugla.jpg --ters
+python -m texture_tool tugla.jpg --ters
 
 # Unreal Engine için (DirectX tarzı normal map)
-python -m doku_araci girdi.png --y-ters
+python -m texture_tool girdi.png --y-ters
 
 # Haritaları üret, ardından pygame ışık önizleme penceresini aç
-python -m doku_araci ornekler/tas.png --tile --onizle
+python -m texture_tool examples/stone.png --tile --onizle
 
 # Tüm seçenekleri listele
-python -m doku_araci -h
+python -m texture_tool -h
 ```
 
 **Çıktılar:** `<ad>_height.png` (gri), `<ad>_normal.png` (RGB) ve `--ao` verildiyse `<ad>_ao.png` (gri). Hepsi 8 bit PNG'dir ve girdiyle aynı boyuttadır. 512x512 bir görsel yaklaşık yarım saniyede, 1024x1024 bir görsel birkaç saniyede işlenir.
@@ -155,7 +164,7 @@ python -m doku_araci -h
 | Parametre | Varsayılan | Açıklama |
 |---|---|---|
 | `girdi` | (zorunlu) | Girdi görseli |
-| `--cikti-klasoru` | `cikti` | Çıktıların yazılacağı klasör; yoksa oluşturulur |
+| `--cikti-klasoru` | `output` | Çıktıların yazılacağı klasör; yoksa oluşturulur |
 | `--siddet` | `2.0` | Normal map şiddeti; büyüdükçe eğimler dikleşir |
 | `--ters` | kapalı | Yüksekliği ters çevirir (açık renk = çukur) |
 | `--tile` | kapalı | Döşenebilir mod: filtrelerde kenar dolgusu `wrap` olur (kapalıyken `reflect`) |
@@ -184,23 +193,23 @@ Işık yönü fare konumundan hesaplanır: fare ana alanın ortasındayken ış�
 
 ### Örnek dokuyu yeniden üretme
 
-`ornekler/tas.png` telif sorunu olmasın diye kodla üretilmiş sentetik bir dokudur (Voronoi hücreleri ve bulanıklaştırılmış gürültü). Yeniden üretmek için:
+`examples/stone.png` telif sorunu olmasın diye kodla üretilmiş sentetik bir dokudur (Voronoi hücreleri ve bulanıklaştırılmış gürültü). Yeniden üretmek için:
 
 ```bash
-python -m ornekler.ornek_doku_uret
+python -m examples.generate_sample_texture
 ```
 
 ## Testler ve doğrulama
 
-Windows'ta `testler.bat` aşağıdaki iki adımı art arda çalıştırır.
+Windows'ta `test.bat` aşağıdaki iki adımı art arda çalıştırır.
 
 ### Testler
 
 ```bash
-python test_islemler.py
+python test_operations.py
 ```
 
-Sonunda `22/22 test geçti.` yazmalıdır. pytest kuruluysa `python -m pytest test_islemler.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
+Sonunda `22/22 test geçti.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
 
 - Gri tonlama ağırlıkları (saf kırmızı, yeşil, mavi)
 - Hızlı konvolüsyonun, piksel piksel gezen çift döngülü basit bir referansla aynı sonucu vermesi
@@ -216,7 +225,7 @@ Sonunda `22/22 test geçti.` yazmalıdır. pytest kuruluysa `python -m pytest te
 ### OpenCV ile doğrulama
 
 ```bash
-python dogrulama_opencv.py
+python verify_opencv.py
 ```
 
 "Bu doğru çalışıyor mu?" sorusunu bağımsız bir kaynakla cevaplamak için elle yazılan işlemler, OpenCV'nin hazır fonksiyonlarıyla aynı girdide karşılaştırılır. OpenCV yalnızca bu dosyada kullanılır; ana kodda ve `requirements.txt` içinde yoktur. `opencv-python` kurulu değilse betik hata vermez, karşılaştırmayı atlar.
@@ -283,7 +292,8 @@ Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir
 | **tkinter** (Python ile gelir) | Sekmeli masaüstü arayüzü | Ek kurulum gerektirmez; sekme, tablo ve dosya seçme pencereleri hazır gelir |
 | **argparse** (Python ile gelir) | Komut satırı parametreleri | Ek kurulum gerektirmez, `-h` yardımını kendisi üretir |
 | **threading, queue** (Python ile gelir) | Arayüzde uzun işleri arka planda çalıştırma | Harita üretirken ya da test çalışırken pencere donmasın diye |
-| **OpenCV** (isteğe bağlı) | Yalnızca `dogrulama_opencv.py` | Elle yazılan işlemlerin doğruluğunu bağımsız bir kaynakla karşılaştırmak için |
+| **OpenCV** (isteğe bağlı) | Yalnızca `verify_opencv.py` | Elle yazılan işlemlerin doğruluğunu bağımsız bir kaynakla karşılaştırmak için |
+| **Windows .bat dosyaları** | Kurulum, çalıştırma, test ve kaldırma | Komut satırı bilmeyen biri projeyi çift tıklayarak kurup çalıştırabilsin diye |
 
 **Ana kodda bilerek kullanılmayanlar:** OpenCV, SciPy ve scikit-image. Dersin amacı algoritmaların nasıl çalıştığını göstermek olduğu için `cv2.Sobel` ya da `cv2.GaussianBlur` gibi hazır fonksiyonlar yerine hepsi elle yazıldı.
 
@@ -293,30 +303,32 @@ Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir
 - **Tek hesap kodu:** Komut satırı ve arayüz aynı fonksiyonları çağırır; arayüz yalnızca sonuçları gösterir.
 - **Y ekseni yukarı:** Sobel'de gy "üst − alt" olarak hesaplanır, çünkü Unity ve Godot'un beklediği OpenGL tarzı normal map'lerde yeşil kanal yukarıyı gösterir.
 - **Kenar dolgusu:** Normalde `reflect`, tile modunda `wrap`.
+- **Adlandırma:** Dosya ve klasör adları İngilizcedir. Kodun içindeki fonksiyon ve değişken adları, açıklamalar, komut satırı seçenekleri ve arayüz metinleri Türkçedir, çünkü proje Türkçe bir derste sunulmaktadır.
 
 ## Proje yapısı
 
 ```
 doku-araci/
 ├── README.md
-├── kurulum.bat                    Windows: sanal ortamı kurar, paketleri yükler
-├── calistir.bat                   Windows: arayüzü açar
-├── testler.bat                    Windows: testleri ve OpenCV karşılaştırmasını çalıştırır
-├── belgeler/                      README'deki arayüz ekran görüntüleri
-└── doku_araci_projesi/
+├── install.bat                    Windows: sanal ortamı kurar, paketleri yükler
+├── run.bat                        Windows: arayüzü açar
+├── test.bat                       Windows: testleri ve OpenCV karşılaştırmasını çalıştırır
+├── uninstall.bat                  Windows: sanal ortamı ve önbelleği siler
+├── docs/                          README'deki arayüz ekran görüntüleri
+└── texture_tool_project/
     ├── requirements.txt           numpy, pillow, pygame-ce
-    ├── test_islemler.py           Testler
-    ├── dogrulama_opencv.py        OpenCV ile doğruluk ve hız karşılaştırması
-    ├── doku_araci/
-    │   ├── islemler.py            Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian, yüksek geçiren filtre, Sobel
-    │   ├── haritalar.py           Height map, normal map, ambient occlusion
-    │   ├── onizleme.py            Lambert aydınlatma hesapları ve pygame önizleme penceresi
-    │   ├── arayuz.py              Sekmeli masaüstü arayüzü (tkinter)
+    ├── test_operations.py         Testler
+    ├── verify_opencv.py           OpenCV ile doğruluk ve hız karşılaştırması
+    ├── texture_tool/
+    │   ├── operations.py          Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian, yüksek geçiren filtre, Sobel
+    │   ├── maps.py                Height map, normal map, ambient occlusion
+    │   ├── preview.py             Lambert aydınlatma hesapları ve pygame önizleme penceresi
+    │   ├── gui.py                 Sekmeli masaüstü arayüzü (tkinter)
     │   └── __main__.py            Komut satırı arayüzü
-    └── ornekler/
-        ├── ornek_doku_uret.py     Sentetik taş dokusunu üreten betik
-        ├── tas.png                Örnek girdi
-        └── cikti/                 Örnek çıktılar (height, normal, AO)
+    └── examples/
+        ├── generate_sample_texture.py   Sentetik taş dokusunu üreten betik
+        ├── stone.png                    Örnek girdi
+        └── output/                      Örnek çıktılar (height, normal, AO)
 ```
 
 ## Unity'de kullanım
@@ -341,6 +353,357 @@ Unity ve Godot **OpenGL tarzı** (yeşil = yukarı) normal map bekler; varsayıl
 - **Siluet düz kalır.** Normal ve parallax yalnızca ışığı değiştirir; geometri değişmediği için kenardan bakınca yüzey yine düzdür.
 - AO basit bir yaklaşımdır; ışın tabanlı gerçek ortam gölgesi hesaplamaz.
 
+Önceki proje olan el jesti oyunu bu depodan kaldırılmış, `arsiv/el-jest-oyunu` dalında arşivlenmiştir.
+
 ---
 
-Önceki proje olan el jesti oyunu bu depodan kaldırılmış, `arsiv/el-jest-oyunu` dalında arşivlenmiştir.
+# English
+
+Final project for a Digital Image Analysis course. A Python tool that generates a **height map**, a **normal map** and an optional **ambient occlusion (AO)** map from a photo of a material such as stone, brick or wood. The outputs can be used directly in game engines such as Unity, Godot and Unreal.
+
+Every image processing step (grayscale conversion, histogram equalization, convolution, Gaussian blur, Sobel) is **written by hand with NumPy**; the main code does not use OpenCV, SciPy or scikit-image.
+
+> **Language note:** File and folder names are in English. The command-line options, the interface labels, console messages and the names and comments inside the code are in Turkish, because the project is presented in a Turkish-language course. The tables below give the English meaning of every option and tab.
+
+## Contents
+
+- [Features](#features)
+- [Quick start (Windows)](#quick-start-windows)
+- [Requirements](#requirements)
+- [Manual installation](#manual-installation)
+- [Using the interface](#using-the-interface)
+- [Using the command line](#using-the-command-line)
+- [Tests and verification](#tests-and-verification)
+- [How it works](#how-it-works)
+- [What was used and why](#what-was-used-and-why)
+- [Project structure](#project-structure)
+- [Using the maps in Unity](#using-the-maps-in-unity)
+- [Limitations](#limitations)
+
+## Features
+
+- **Height map:** built with grayscale conversion, lighting removal, histogram equalization and multi-scale detail.
+- **Normal map:** computed from the height map with Sobel; OpenGL style (Unity, Godot) or DirectX style (Unreal) output.
+- **Ambient occlusion:** a simple occlusion map derived from the height map.
+- **Tileable mode:** no visible seam when the texture is repeated side by side.
+- **Tabbed desktop interface:** map generation, an image for every pipeline step, light preview, tiling check, tests and verification in one window.
+- **Light preview:** move the mouse to move the light and see what the normal map does to the texture; compares the plain texture with the mapped one side by side.
+- **Command-line tool:** generates the maps with a single command and can be used in scripts.
+- **Tests and OpenCV verification:** the hand-written operations are checked both by tests and by comparison against OpenCV.
+
+## Quick start (Windows)
+
+To install and run without typing commands, double-click the `.bat` files in the repository root. [Python 3.9 or newer](https://www.python.org/downloads/) must be installed first; tick "Add python.exe to PATH" in the Python installer.
+
+1. Download the repository: on GitHub use **Code → Download ZIP** and extract it, or run `git clone https://github.com/AhmetEnes2021/doku-araci.git`.
+2. Double-click **`install.bat`**. This is done once.
+3. Double-click **`run.bat`**; the interface opens.
+
+| File | What it does |
+|---|---|
+| `install.bat` | Creates a virtual environment for this project (`texture_tool_project\.venv`) and installs the packages in `requirements.txt` (numpy, pillow, pygame-ce) into it. It does not touch the Python packages installed on the system. It asks whether to install OpenCV as well. Needs an internet connection. Safe to run again. |
+| `run.bat` | Opens the tabbed interface. The black console window stays open until the interface is closed; if something fails, the message appears there. |
+| `test.bat` | Runs the tests and the OpenCV comparison and shows the results. The comparison is skipped if OpenCV is not installed. |
+| `uninstall.bat` | Undoes what `install.bat` did: deletes the virtual environment and Python's cache folders (`__pycache__`). Asks for confirmation first. It does not touch the project files, the examples, the maps you generated or the system Python. |
+
+The `.bat` files print their messages in Turkish. `install.bat` and `uninstall.bat` ask one yes/no question each: press **E** (evet) for yes, **H** (hayır) for no.
+
+`run.bat` and `test.bat` use the virtual environment if it exists. Otherwise they try the system Python; if the required packages are missing there too, they tell you to run `install.bat` first.
+
+**Why a virtual environment?** The packages are installed only for this project, inside the project folder. Package versions used by other projects on the computer are not changed, classic `pygame` and `pygame-ce` cannot clash, no administrator rights are needed, and `uninstall.bat` removes the installation without leaving anything behind.
+
+To remove the project completely, run `uninstall.bat` and then delete the project folder.
+
+On Linux and macOS, or if you prefer the command line, see [Manual installation](#manual-installation).
+
+## Requirements
+
+| What | Required | Used for |
+|---|---|---|
+| **Python 3.9 or newer** | Yes | The language of the project (tested with 3.14) |
+| **NumPy** | Yes | All image processing computations |
+| **Pillow** | Yes | Reading and writing image files; showing images in the interface |
+| **pygame-ce** | Only for `--onizle` | The light preview window opened from the command line |
+| **tkinter** | Only for the interface | The tabbed desktop interface. Ships with Python on Windows and macOS; on Linux install it with `sudo apt install python3-tk` |
+| **opencv-python** | No (optional) | Only the `verify_opencv.py` comparison; that step is skipped if it is not installed |
+
+NumPy, Pillow and pygame-ce are installed from `requirements.txt`. Running the tool needs no camera, graphics card or internet connection; the internet is used only while installing the packages.
+
+`pygame-ce` is the community edition of pygame and is still imported as `import pygame`. It must not be installed together with the classic `pygame` package; the two clash.
+
+## Manual installation
+
+On Windows, `install.bat` does these steps for you. To install by hand:
+
+```bash
+git clone https://github.com/AhmetEnes2021/doku-araci.git
+cd doku-araci/texture_tool_project
+pip install -r requirements.txt
+```
+
+To install the packages for this project only instead of system-wide, create a virtual environment before running `pip install`:
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate        # Windows
+source .venv/bin/activate     # Linux / macOS
+```
+
+To run the OpenCV comparison as well:
+
+```bash
+pip install opencv-python
+```
+
+> All commands below are run from inside the `texture_tool_project/` folder. If you installed with `install.bat`, activate the virtual environment first by typing `.venv\Scripts\activate` in that folder.
+
+## Using the interface
+
+On Windows double-click `run.bat`, or from the command line:
+
+```bash
+python -m texture_tool.gui
+```
+
+When the window opens, the sample stone texture is loaded and processed automatically. To use your own image, press "Görsel seç…" (choose image), adjust the parameters, press "Haritaları üret" (generate maps), then write the outputs with "Klasöre kaydet…" (save to folder).
+
+![Pipeline steps tab](docs/gui_pipeline_steps.png)
+
+| Tab | Meaning | Contents |
+|---|---|---|
+| 1. Haritalar | Maps | Image selection, all parameters, generate, save to folder; original, height, normal and AO side by side |
+| 2. İşlem Adımları | Pipeline steps | An image for every intermediate step and why it is done: grayscale, lighting removal, histogram before and after equalization, scales, Sobel gx/gy, normal, AO |
+| 3. Işık Önizleme | Light preview | Move the light with the mouse; modes 1–4, 4 = plain texture next to the mapped one |
+| 4. Döşeme Kontrolü | Tiling check | Tiles the selected map 2x2, 3x3 or 4x4 to check for seams |
+| 5. Testler | Tests | Runs `test_operations.py` and shows the results in color |
+| 6. OpenCV Doğrulama | OpenCV verification | Accuracy and speed tables |
+| 7. Unity'de Kullanım | Using in Unity | Import steps for Unity, normal map direction, limitations |
+
+**Light preview tab.** As you move the mouse over the image, the light comes from the direction of the mouse. In comparison mode the left side shows the plain texture without maps, and the right side shows it lit with the normal map plus the AO derived from the height map, both under the same light:
+
+![Light preview tab](docs/gui_light_preview.png)
+
+The interface does no image processing of its own; it calls the same functions as the command line and displays the results. Long-running work runs in the background, so the window does not freeze.
+
+## Using the command line
+
+```bash
+# Try it with the bundled sample: writes stone_height.png, stone_normal.png, stone_ao.png into output/
+python -m texture_tool examples/stone.png --tile --ao
+
+# With your own image (png, jpg ...)
+python -m texture_tool path/brick.jpg --cikti-klasoru output
+
+# Stronger relief
+python -m texture_tool input.png --siddet 3.0
+
+# Brick with light-colored mortar: invert the height so the mortar becomes the low part
+python -m texture_tool brick.jpg --ters
+
+# For Unreal Engine (DirectX-style normal map)
+python -m texture_tool input.png --y-ters
+
+# Generate the maps, then open the pygame light preview window
+python -m texture_tool examples/stone.png --tile --onizle
+
+# List all options
+python -m texture_tool -h
+```
+
+**Outputs:** `<name>_height.png` (grayscale), `<name>_normal.png` (RGB) and, with `--ao`, `<name>_ao.png` (grayscale). All are 8-bit PNG files with the same size as the input. A 512x512 image takes about half a second, a 1024x1024 image a few seconds.
+
+### Options
+
+| Option | Meaning of the name | Default | Description |
+|---|---|---|---|
+| `girdi` | input | (required) | Input image |
+| `--cikti-klasoru` | output folder | `output` | Folder the outputs are written to; created if missing |
+| `--siddet` | strength | `2.0` | Normal map strength; larger values make slopes steeper |
+| `--ters` | invert | off | Inverts the height (light color = low) |
+| `--tile` | tile | off | Tileable mode: filters pad the edges with `wrap` (`reflect` when off) |
+| `--ao` | AO | off | Also generates the ambient occlusion map |
+| `--ao-sigma` | AO sigma | `8` | Blur width used for the neighborhood average in AO |
+| `--y-ters` | flip Y | off | Flips the green channel of the normal map (DirectX / Unreal) |
+| `--isik-temizle` / `--no-isik-temizle` | remove lighting | on | Removes the large-scale light and shadow gradient of the photo |
+| `--isik-sigma` | lighting sigma | longer side / 16 | Brightness changes larger than this scale are treated as lighting and removed |
+| `--sigmalar` | sigmas | `1 4 12` | Blur sigmas for multi-scale detail (fine, medium, coarse) |
+| `--agirliklar` | weights | `0.5 0.3 0.2` | Weight of each sigma; must have as many values as the sigmas |
+| `--onizle` | preview | off | Opens the pygame light preview window after saving the maps |
+
+### pygame light preview (`--onizle`)
+
+The same view as the Light preview tab of the interface, in a separate window.
+
+| Key | View |
+|---|---|
+| `1` | Texture × lighting |
+| `2` | Normal map only |
+| `3` | Height map only |
+| `4` | Comparison: plain texture on the left, mapped texture on the right (the window widens) |
+| `ESC` | Quit |
+
+The light direction is computed from the mouse position: with the mouse at the center of the main area the light comes from straight above, and it tilts toward horizontal as the mouse moves to the edge. If no window can be opened because there is no display, the program does not crash; it prints a message and exits, and the maps are still saved.
+
+### Regenerating the sample texture
+
+`examples/stone.png` is a synthetic texture generated by code (Voronoi cells and blurred noise) so that there are no copyright concerns. To regenerate it:
+
+```bash
+python -m examples.generate_sample_texture
+```
+
+## Tests and verification
+
+On Windows, `test.bat` runs the two steps below one after the other.
+
+### Tests
+
+```bash
+python test_operations.py
+```
+
+The last line should read `22/22 test geçti.` (22/22 tests passed). If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
+
+- The grayscale weights (pure red, green, blue)
+- That the fast convolution gives the same result as a simple double-loop reference that visits every pixel
+- That the Gaussian kernel sums to 1 and is symmetric; that the separable implementation matches the full 2D kernel
+- That Sobel gives the expected gradient on vertical and horizontal edges
+- That the normal map is (128, 128, 255) everywhere on a flat surface; that it tilts the right way on a slope; the `--y-ters` behavior
+- That edges are continuous in tile mode
+- That histogram equalization spreads the values over 0–255
+- That lighting removal removes a light gradient and that AO darkens pits
+- The Lambert lighting and the comparison computation of the preview
+- That a 1024x1024 image is processed in acceptable time
+
+### Verification against OpenCV
+
+```bash
+python verify_opencv.py
+```
+
+To answer "does this work correctly?" with an independent source, the hand-written operations are compared against OpenCV's built-in functions on the same input. OpenCV is used only in this file; it is not in the main code or in `requirements.txt`. If `opencv-python` is not installed, the script does not fail; it skips the comparison.
+
+Results with OpenCV 5.1.0 (256x256 random image):
+
+| Operation | OpenCV counterpart | Largest difference |
+|---|---|---|
+| Grayscale | `cvtColor(RGB2GRAY)` | 2.4e-05 (OpenCV computes in float32 precision) |
+| Convolution (reflect) | `filter2D` | 0 |
+| Convolution (wrap) | `copyMakeBorder(WRAP)` + `filter2D` | 0 |
+| Gaussian (σ = 1, 4, 12) | `GaussianBlur` | 2e-13 |
+| Sobel | `Sobel(ksize=3)` | 2e-13 |
+| Histogram equalization | `equalizeHist` | 0 |
+
+Differences around 1e-13 are floating-point rounding caused by the order of additions. Notes on two of the comparisons:
+
+- **Sobel:** In OpenCV the y axis is positive downward. This project takes up as positive for OpenGL-style normal maps, so our gy is exactly the negative of OpenCV's.
+- **Wrap convolution:** `filter2D` does not support `BORDER_WRAP` padding. The image is therefore wrap-padded with `copyMakeBorder` first and filtered afterwards.
+
+Speed comparison (same machine, best of 3 runs; times will differ on another computer):
+
+| Size | Operation | This project | OpenCV | Ratio |
+|---|---|---|---|---|
+| 512×512 | Gaussian σ=4 | 39 ms | 3.5 ms | 11x |
+| 512×512 | Sobel | 11 ms | 1.3 ms | 8x |
+| 1024×1024 | Gaussian σ=4 | 161 ms | 13 ms | 12x |
+| 1024×1024 | Gaussian σ=64 (lighting removal) | 3.9 s | 0.49 s | 8x |
+| 1024×1024 | Sobel | 80 ms | 12 ms | 7x |
+| 1024×1024 | Histogram equalization | 17 ms | 0.7 ms | 24x |
+
+The results are the same; the speed is not. OpenCV is written in C++ and optimized with SIMD processor instructions; this project is readable NumPy code.
+
+## How it works
+
+The tool assumes that "light is high, dark is low", turns the brightness of the photo into height, and then computes surface slopes from that height.
+
+1. **Grayscale** (`0.299R + 0.587G + 0.114B`): Height is a single number, so color is reduced to one brightness channel. The weights come from the eye being more sensitive to green.
+2. **Lighting removal** (image − wide Gaussian blur of the image + mean): The slowly varying part is subtracted so that the large-scale light gradient of the photo is not mistaken for height; only the texture remains. This is a high-pass filter.
+3. **Histogram equalization**: Brightness values squeezed into a narrow range are spread over 0–255 using the cumulative histogram (CDF), which makes height differences stand out.
+4. **Multi-scale detail**: Versions blurred with different sigmas are added with weights. A small sigma carries the fine roughness, a large sigma the overall shape of the stone. The result is scaled to 0–1; this is the height map.
+5. **Sobel** (gx, gy): The slope at every pixel of the height map is computed. The Sobel kernel combines a difference (derivative) with 1-2-1 smoothing in the perpendicular direction, so it is more robust to noise than a plain difference.
+6. **Normal computation**: `n = normalize(−gx·strength, −gy·strength, 1)`. If the surface rises to the right, the normal tilts to the left, hence the minus sign. For the color, `(n·0.5 + 0.5)·255` is applied; a flat surface becomes the (128, 128, 255) blue.
+7. **Ambient occlusion** (optional): The positive part of `blurred − height` is normalized. Pixels lower than the average of their surroundings are in a pit and receive less ambient light.
+
+**How is the light preview computed?** Lambert lighting is applied to every pixel: `brightness = max(0, n · L)`, where `n` is the surface normal read from the normal map and `L` is the light direction computed from the mouse position. The computation is done for all pixels with a single NumPy operation.
+
+**How is the convolution fast?** Pixels are not visited one by one. For each cell of the kernel, a shifted copy of the image is multiplied by that cell's weight and added up. The loop therefore runs over the kernel cells only (9 iterations for 3×3), and each iteration is a single NumPy operation. Because the Gaussian kernel is separable, it is applied in 1D to the rows first and then to the columns (2k operations instead of k²).
+
+**Definition of convolution.** The kernel is not flipped in the code; mathematically this is called correlation, and OpenCV's `filter2D` works the same way. The result is unchanged for the Gaussian and box kernels because they are symmetric. The Sobel kernels are written for this definition so that `gx = right − left` and `gy = top − bottom`.
+
+**Tile mode.** With `wrap` padding, a kernel that runs past the right edge looks at the pixels on the left. The texture is processed as a ring, so no seam appears when it is repeated. The tests verify this with the equality "shift then process = process then shift".
+
+Every function in the code starts with a short comment that says what it does and why (in Turkish).
+
+## What was used and why
+
+| What | Used for | Why |
+|---|---|---|
+| **Python 3** | The language of the project | The language of the course; array operations are short and readable with NumPy |
+| **NumPy** | All image processing and lighting computations | An image is an array of numbers; NumPy operates on whole arrays at once without writing pixel loops |
+| **Pillow** | Reading and writing image files; passing images to the interface window | To open and save PNG/JPG; not used in the image processing algorithms |
+| **pygame-ce** | The light preview window opened with `--onizle` | To draw an image that is recomputed every frame quickly. The community edition was used because classic `pygame` has no ready-made package for recent Python versions |
+| **tkinter** (ships with Python) | The tabbed desktop interface | Needs no extra installation; tabs, tables and file dialogs are built in |
+| **argparse** (ships with Python) | Command-line options | Needs no extra installation and generates the `-h` help itself |
+| **threading, queue** (ship with Python) | Running long work in the background in the interface | So the window does not freeze while maps are generated or tests run |
+| **OpenCV** (optional) | Only `verify_opencv.py` | To compare the hand-written operations against an independent source |
+| **Windows .bat files** | Install, run, test and uninstall | So that someone who does not use the command line can install and run the project by double-clicking |
+
+**Deliberately not used in the main code:** OpenCV, SciPy and scikit-image. The aim of the course is to show how the algorithms work, so everything is written by hand instead of calling ready-made functions such as `cv2.Sobel` or `cv2.GaussianBlur`.
+
+**Design choices:**
+
+- **Small, pure functions:** Each function takes an array and returns a new array; there is no class hierarchy. Each step can be tested and explained on its own.
+- **One implementation of the computations:** The command line and the interface call the same functions; the interface only displays results.
+- **Y axis up:** In Sobel, gy is computed as "top − bottom", because in the OpenGL-style normal maps expected by Unity and Godot the green channel points up.
+- **Edge padding:** `reflect` normally, `wrap` in tile mode.
+- **Naming:** File and folder names are in English. Function and variable names, comments, command-line options and interface texts are in Turkish, because the project is presented in a Turkish-language course.
+
+## Project structure
+
+```
+doku-araci/
+├── README.md
+├── install.bat                    Windows: creates the virtual environment, installs the packages
+├── run.bat                        Windows: opens the interface
+├── test.bat                       Windows: runs the tests and the OpenCV comparison
+├── uninstall.bat                  Windows: deletes the virtual environment and the cache
+├── docs/                          Interface screenshots used in this README
+└── texture_tool_project/
+    ├── requirements.txt           numpy, pillow, pygame-ce
+    ├── test_operations.py         Tests
+    ├── verify_opencv.py           Accuracy and speed comparison against OpenCV
+    ├── texture_tool/
+    │   ├── operations.py          Grayscale, histogram equalization, convolution, Gaussian, high-pass filter, Sobel
+    │   ├── maps.py                Height map, normal map, ambient occlusion
+    │   ├── preview.py             Lambert lighting computations and the pygame preview window
+    │   ├── gui.py                 Tabbed desktop interface (tkinter)
+    │   └── __main__.py            Command-line interface
+    └── examples/
+        ├── generate_sample_texture.py   Script that generates the synthetic stone texture
+        ├── stone.png                    Sample input
+        └── output/                      Sample outputs (height, normal, AO)
+```
+
+## Using the maps in Unity
+
+1. **Normal map**: Select `<name>_normal.png`, set **Texture Type = Normal map** in the Inspector and press Apply.
+2. **Height map**: For `<name>_height.png`, **untick sRGB (Color Texture)**; it is data, not a color.
+3. **AO** (if generated): sRGB must be off here as well.
+4. In the material (Built-in **Standard** or URP/HDRP **Lit** shader):
+   - Albedo / Base Map → the original texture
+   - **Normal Map** → `_normal.png`
+   - **Height Map** → `_height.png`; start with a parallax value of about **0.02**, larger values cause distortion.
+   - Occlusion → `_ao.png`
+5. If the texture will repeat, run the tool in tile mode and increase Tiling in the material.
+
+Unity and Godot expect **OpenGL-style** (green = up) normal maps; the default output is correct. **Unreal Engine** expects DirectX style, so use `--y-ters` (the "Y ters" option in the interface).
+
+## Limitations
+
+- **A single photo does not give real depth.** The tool interprets brightness as height: light is taken as high, dark as low. This is an assumption that works for most textures, not a measurement.
+- **Color and height do not always agree.** Light-colored mortar, a stone with dark stains or the dark grain of wood give the wrong height. `--ters` can only invert the whole image.
+- **Baked-in shadows** (hard shadows that fell when the photo was taken) are read as pits. Lighting removal only removes large-scale gradients, not sharp shadows.
+- **The silhouette stays flat.** Normal and parallax mapping only change the lighting; the geometry does not change, so the surface is still flat when viewed from the side.
+- AO is a simple approximation; it does not compute real ray-based ambient occlusion.
+
+The previous project, a hand-gesture game, has been removed from this repository and archived in the `arsiv/el-jest-oyunu` branch.

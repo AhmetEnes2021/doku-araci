@@ -1,11 +1,11 @@
 """Height map, normal map ve ambient occlusion üretimi.
 
-Hepsi islemler.py'deki elle yazılmış adımları sırayla birleştirir.
+Hepsi operations.py'deki elle yazılmış adımları sırayla birleştirir.
 """
 
 import numpy as np
 
-from .islemler import (gauss_bulanik, gri_tonlama, histogram_esitle,
+from .operations import (gauss_bulanik, gri_tonlama, histogram_esitle,
                        normalize_0_1, sobel, yuksek_geciren)
 
 VARSAYILAN_SIGMALAR = (1.0, 4.0, 12.0)    # ince, orta, geniş detay

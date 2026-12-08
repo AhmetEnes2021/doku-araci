@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
 setlocal
-cd /d "%~dp0doku_araci_projesi"
+cd /d "%~dp0texture_tool_project"
 set "PYTHONUTF8=1"
 title Oyun Doku Aracı - Kurulum
-rem Bu dosya projeye özel bir sanal ortam (doku_araci_projesi\.venv) kurar ve
+rem Bu dosya projeye özel bir sanal ortam (texture_tool_project\.venv) kurar ve
 rem gerekli paketleri yükler. Sistemdeki Python paketlerine dokunmaz.
 
 echo ============================================================
@@ -28,7 +28,7 @@ if not defined PY (
 for /f "delims=" %%v in ('%PY% --version') do echo Bulunan: %%v
 echo.
 
-echo [1/3] Sanal ortam hazırlanıyor: doku_araci_projesi\.venv
+echo [1/3] Sanal ortam hazırlanıyor: texture_tool_project\.venv
 if not exist ".venv\Scripts\python.exe" %PY% -m venv .venv
 if not exist ".venv\Scripts\python.exe" (
     echo [HATA] Sanal ortam oluşturulamadı.
@@ -62,9 +62,9 @@ echo.
 ".venv\Scripts\python.exe" -c "import numpy, PIL, pygame, tkinter" >nul 2>&1
 if errorlevel 1 (
     echo [UYARI] Kurulum bitti ama bazı modüller içe aktarılamadı.
-    echo         testler.bat ile ayrıntıyı görebilirsiniz.
+    echo         test.bat ile ayrıntıyı görebilirsiniz.
 ) else (
-    echo Kurulum tamamlandı. Aracı açmak için calistir.bat dosyasına çift tıklayın.
+    echo Kurulum tamamlandı. Aracı açmak için run.bat dosyasına çift tıklayın.
 )
 echo.
 pause

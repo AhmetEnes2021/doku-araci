@@ -1,10 +1,10 @@
 """Sekmeli masaüstü arayüzü: aracın tüm özellikleri tek pencerede.
 
-Çalıştırma (doku_araci_projesi klasöründen):  python -m doku_araci.arayuz
+Çalıştırma (texture_tool_project klasöründen):  python -m texture_tool.gui
 
 Arayüz tkinter ile yazıldı (Python ile birlikte gelir, ek bağımlılık yok).
-Görüntü işleme burada YAPILMAZ: tüm hesaplar haritalar.py / islemler.py /
-onizleme.py'deki aynı fonksiyonlarla yapılır, arayüz sadece sonuçları gösterir.
+Görüntü işleme burada YAPILMAZ: tüm hesaplar maps.py / operations.py /
+preview.py'deki aynı fonksiyonlarla yapılır, arayüz sadece sonuçları gösterir.
 Uzun süren işler (harita üretme, testler, doğrulama) arka plan iş parçacığında
 çalışır ki pencere donmasın; sonuçlar bir kuyruk üzerinden ana döngüye aktarılır.
 """
@@ -22,13 +22,13 @@ import numpy as np
 from PIL import Image, ImageTk
 
 from .__main__ import haritalari_kaydet
-from .haritalar import (ambient_occlusion, height_map_adimlari, normal_map,
+from .maps import (ambient_occlusion, height_map_adimlari, normal_map,
                         varsayilan_isik_sigma)
-from .islemler import histogram, sobel
-from .onizleme import aydinlat, isik_yonu, karsilastirma, onizleme_verisi
+from .operations import histogram, sobel
+from .preview import aydinlat, isik_yonu, karsilastirma, onizleme_verisi
 
 PROJE_KLASORU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ORNEK_DOKU = os.path.join(PROJE_KLASORU, "ornekler", "tas.png")
+ORNEK_DOKU = os.path.join(PROJE_KLASORU, "examples", "stone.png")
 KART_BOYUTU = 215          # İşlem Adımları sekmesindeki görsellerin kenarı
 HARITA_BOYUTU = 330        # Haritalar sekmesindeki görsellerin kenarı
 BOSLUK = 12
@@ -243,7 +243,7 @@ class Uygulama:
 
     def gorsel_sec(self):
         yol = filedialog.askopenfilename(
-            title="Materyal görseli seç", initialdir=os.path.join(PROJE_KLASORU, "ornekler"),
+            title="Materyal görseli seç", initialdir=os.path.join(PROJE_KLASORU, "examples"),
             filetypes=[("Görseller", "*.png *.jpg *.jpeg *.bmp *.tga *.tif *.tiff"), ("Tümü", "*.*")])
         if yol:
             self.girdi_yukle(yol)
@@ -548,7 +548,7 @@ class Uygulama:
         self.test_dugmesi = ttk.Button(ust, text="Testleri çalıştır", style="Buyuk.TButton",
                                        command=self.testleri_calistir)
         self.test_dugmesi.pack(side="left")
-        self.test_ozeti = tk.StringVar(value="test_islemler.py: gri tonlama, konvolüsyon "
+        self.test_ozeti = tk.StringVar(value="test_operations.py: gri tonlama, konvolüsyon "
                                              "(çift döngülü referansla), Gaussian, Sobel, normal map, "
                                              "tile, histogram, AO, önizleme hesapları ve hız.")
         ttk.Label(ust, textvariable=self.test_ozeti, wraplength=1000).pack(side="left", padx=12)
@@ -564,7 +564,7 @@ class Uygulama:
         self.test_metni.tag_configure("ozet", font=("Consolas", 11, "bold"))
 
     def testleri_calistir(self):
-        """test_islemler.py'yi ayrı bir Python sürecinde çalıştırır (komut satırında
+        """test_operations.py'yi ayrı bir Python sürecinde çalıştırır (komut satırında
         çalıştırmakla birebir aynı) ve çıktısını satır satır pencereye aktarır."""
         self.test_metni.delete("1.0", "end")
         self.test_dugmesi.configure(state="disabled")
@@ -573,7 +573,7 @@ class Uygulama:
 
         def calistir():
             surec = subprocess.Popen(
-                [sys.executable, "-u", os.path.join(PROJE_KLASORU, "test_islemler.py")],
+                [sys.executable, "-u", os.path.join(PROJE_KLASORU, "test_operations.py")],
                 cwd=PROJE_KLASORU, env=ortam, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 text=True, encoding="utf-8", errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -633,7 +633,7 @@ class Uygulama:
     def dogrulama_calistir(self):
         if PROJE_KLASORU not in sys.path:
             sys.path.insert(0, PROJE_KLASORU)
-        import dogrulama_opencv as d
+        import verify_opencv as d
         if d.cv2 is None:
             self.dogrulama_durumu.set("OpenCV (cv2) kurulu değil; doğrulama atlandı. "
                                       "Kurmak için: pip install opencv-python")

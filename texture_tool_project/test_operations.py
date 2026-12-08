@@ -1,6 +1,6 @@
-"""doku_araci testleri. Kamera veya gerçek fotoğraf gerekmez.
+"""texture_tool testleri. Kamera veya gerçek fotoğraf gerekmez.
 
-Çalıştırma (doku_araci_projesi klasöründen):  python test_islemler.py      (pytest kuruluysa: python -m pytest test_islemler.py)
+Çalıştırma (texture_tool_project klasöründen):  python test_operations.py      (pytest kuruluysa: python -m pytest test_operations.py)
 """
 
 import sys
@@ -8,12 +8,12 @@ import time
 
 import numpy as np
 
-from doku_araci.haritalar import (ambient_occlusion, height_map, normal_map,
+from texture_tool.maps import (ambient_occlusion, height_map, normal_map,
                                   normal_vektorleri)
-from doku_araci.islemler import (gauss_bulanik, gauss_cekirdek_1d,
+from texture_tool.operations import (gauss_bulanik, gauss_cekirdek_1d,
                                  gauss_cekirdek_2d, gri_tonlama,
                                  histogram_esitle, konvolusyon, sobel)
-from doku_araci.onizleme import (aydinlat, isik_yonu, karsilastirma,
+from texture_tool.preview import (aydinlat, isik_yonu, karsilastirma,
                                   normal_rgb_coz, onizleme_verisi)
 
 RNG = np.random.default_rng(42)
