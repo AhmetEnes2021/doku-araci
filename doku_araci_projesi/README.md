@@ -2,7 +2,7 @@
 
 Bu klasör aracın kodunu, testlerini ve örnek dokuyu içerir. Projenin ne yaptığı, kurulum, tüm parametreler, işlem hattı ve Unity'de kullanım [kök README](../README.md) dosyasında anlatılır.
 
-Komutlar bu klasörün içinden çalıştırılır:
+Windows'ta en kolay yol, depo kökündeki `kurulum.bat` (bir kez) ve `calistir.bat` dosyalarına çift tıklamaktır. Komut satırından kullanmak için komutlar bu klasörün içinden çalıştırılır:
 
 ```bash
 pip install -r requirements.txt

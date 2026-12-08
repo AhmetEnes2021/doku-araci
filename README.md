@@ -11,8 +11,9 @@ Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve S
 ## İçindekiler
 
 - [Özellikler](#özellikler)
+- [Hızlı başlangıç (Windows)](#hızlı-başlangıç-windows)
 - [Gereksinimler](#gereksinimler)
-- [Kurulum](#kurulum)
+- [Elle kurulum](#elle-kurulum)
 - [Arayüzle kullanım](#arayüzle-kullanım)
 - [Komut satırıyla kullanım](#komut-satırıyla-kullanım)
 - [Testler ve doğrulama](#testler-ve-doğrulama)
@@ -33,6 +34,26 @@ Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve S
 - **Komut satırı aracı:** tek komutla harita üretir, betiklerde kullanılabilir.
 - **Testler ve OpenCV ile doğrulama:** elle yazılan işlemlerin doğruluğu hem testlerle hem OpenCV karşılaştırmasıyla gösterilir.
 
+## Hızlı başlangıç (Windows)
+
+Komut yazmadan kurmak ve çalıştırmak için depo kökündeki `.bat` dosyalarına çift tıklamak yeterlidir. Önce bilgisayarda [Python 3.9 veya üzeri](https://www.python.org/downloads/) kurulu olmalıdır; Python kurulurken "Add python.exe to PATH" kutusunu işaretleyin.
+
+1. Depoyu indirin: GitHub'da **Code → Download ZIP** ile indirip klasöre çıkarın ya da `git clone https://github.com/AhmetEnes2021/doku-araci.git` komutunu kullanın.
+2. **`kurulum.bat`** dosyasına çift tıklayın. Bu işlem bir kez yapılır.
+3. **`calistir.bat`** dosyasına çift tıklayın; arayüz açılır.
+
+| Dosya | Ne yapar |
+|---|---|
+| `kurulum.bat` | Projeye özel bir sanal ortam (`doku_araci_projesi\.venv`) oluşturur ve `requirements.txt` içindeki paketleri (numpy, pillow, pygame-ce) oraya kurar. Sistemdeki Python paketlerine dokunmaz. İsteğe bağlı olarak OpenCV'yi de kurmayı sorar. İnternet bağlantısı gerekir. Yeniden çalıştırmak zararsızdır. |
+| `calistir.bat` | Sekmeli arayüzü açar. Arayüz kapanana kadar siyah komut penceresi açık kalır; hata olursa mesajı orada görünür. |
+| `testler.bat` | Testleri ve OpenCV karşılaştırmasını çalıştırıp sonuçları gösterir. OpenCV kurulu değilse o adım atlanır. |
+
+`calistir.bat` ve `testler.bat` sanal ortam varsa onu kullanır. Sanal ortam yoksa sistemdeki Python'u dener; gerekli paketler orada da yoksa önce `kurulum.bat` dosyasını çalıştırmanızı söyler.
+
+Kurulumu sıfırlamak için `doku_araci_projesi\.venv` klasörünü silip `kurulum.bat` dosyasını yeniden çalıştırın.
+
+Linux ve macOS'ta ya da komut satırını tercih ediyorsanız [Elle kurulum](#elle-kurulum) bölümüne bakın.
+
 ## Gereksinimler
 
 | Ne | Gerekli mi | Ne için |
@@ -44,11 +65,13 @@ Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve S
 | **tkinter** | Yalnızca arayüz için | Sekmeli masaüstü arayüzü. Windows ve macOS'ta Python ile birlikte gelir; Linux'ta `sudo apt install python3-tk` ile kurulur |
 | **opencv-python** | Hayır (isteğe bağlı) | Yalnızca `dogrulama_opencv.py` karşılaştırması; kurulu değilse o adım atlanır |
 
-İlk üç paket ve pygame-ce `requirements.txt` ile kurulur. Kamera, ekran kartı ya da internet bağlantısı gerekmez.
+NumPy, Pillow ve pygame-ce `requirements.txt` ile kurulur. Aracı çalıştırmak için kamera, ekran kartı ya da internet bağlantısı gerekmez; internet yalnızca paketleri kurarken kullanılır.
 
 `pygame-ce`, pygame'in topluluk sürümüdür ve kodda yine `import pygame` olarak kullanılır. Klasik `pygame` paketiyle aynı anda kurulmamalıdır; ikisi çakışır.
 
-## Kurulum
+## Elle kurulum
+
+Windows'ta `kurulum.bat` bu adımları sizin yerinize yapar. Elle kurmak için:
 
 ```bash
 git clone https://github.com/AhmetEnes2021/doku-araci.git
@@ -70,9 +93,11 @@ OpenCV karşılaştırmasını da çalıştırmak isterseniz ayrıca:
 pip install opencv-python
 ```
 
-> Aşağıdaki tüm komutlar `doku_araci_projesi/` klasörünün içinden çalıştırılır.
+> Aşağıdaki tüm komutlar `doku_araci_projesi/` klasörünün içinden çalıştırılır. `kurulum.bat` ile kurduysanız komutları çalıştırmadan önce o klasörde `.venv\Scriptsctivate` yazarak sanal ortamı etkinleştirin.
 
 ## Arayüzle kullanım
+
+Windows'ta `calistir.bat` dosyasına çift tıklayın ya da komut satırından:
 
 ```bash
 python -m doku_araci.arayuz
@@ -166,6 +191,8 @@ python -m ornekler.ornek_doku_uret
 ```
 
 ## Testler ve doğrulama
+
+Windows'ta `testler.bat` aşağıdaki iki adımı art arda çalıştırır.
 
 ### Testler
 
@@ -272,6 +299,9 @@ Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir
 ```
 doku-araci/
 ├── README.md
+├── kurulum.bat                    Windows: sanal ortamı kurar, paketleri yükler
+├── calistir.bat                   Windows: arayüzü açar
+├── testler.bat                    Windows: testleri ve OpenCV karşılaştırmasını çalıştırır
 ├── belgeler/                      README'deki arayüz ekran görüntüleri
 └── doku_araci_projesi/
     ├── requirements.txt           numpy, pillow, pygame-ce
