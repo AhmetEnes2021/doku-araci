@@ -1,6 +1,7 @@
-"""texture_tool testleri. Kamera veya gerçek fotoğraf gerekmez.
+"""Tests for texture_tool. No camera or real photo is needed.
 
-Çalıştırma (texture_tool_project klasöründen):  python test_operations.py      (pytest kuruluysa: python -m pytest test_operations.py)
+Run (from the texture_tool_project folder):  python test_operations.py
+(if pytest is installed: python -m pytest test_operations.py)
 """
 
 import sys
@@ -9,273 +10,276 @@ import time
 import numpy as np
 
 from texture_tool.maps import (ambient_occlusion, height_map, normal_map,
-                                  normal_vektorleri)
-from texture_tool.operations import (gauss_bulanik, gauss_cekirdek_1d,
-                                 gauss_cekirdek_2d, gri_tonlama,
-                                 histogram_esitle, konvolusyon, sobel)
-from texture_tool.preview import (aydinlat, isik_yonu, karsilastirma,
-                                  normal_rgb_coz, onizleme_verisi)
+                               normal_vectors)
+from texture_tool.operations import (convolve, equalize_histogram,
+                                     gaussian_blur, gaussian_kernel_1d,
+                                     gaussian_kernel_2d, sobel, to_grayscale)
+from texture_tool.preview import (build_preview_data, compare,
+                                  decode_normal_map, light_direction, shade)
 
 RNG = np.random.default_rng(42)
 
 
-def referans_konvolusyon(goruntu, cekirdek):
-    """Doğrulama için yavaş ama apaçık çift döngülü referans (reflect dolgu).
-    Ana kodda KULLANILMAZ; sadece hızlı sürümün doğruluğunu kontrol eder."""
-    kh, kw = cekirdek.shape
-    dolgulu = np.pad(goruntu, ((kh // 2, kh // 2), (kw // 2, kw // 2)), mode="reflect")
-    h, w = goruntu.shape
-    sonuc = np.zeros((h, w))
+def reference_convolve(image, kernel):
+    """Slow but obvious double-loop reference for verification (reflect padding).
+    NOT used in the main code; it only checks that the fast version is correct."""
+    kh, kw = kernel.shape
+    padded = np.pad(image, ((kh // 2, kh // 2), (kw // 2, kw // 2)), mode="reflect")
+    h, w = image.shape
+    result = np.zeros((h, w))
     for y in range(h):
         for x in range(w):
-            toplam = 0.0
+            total = 0.0
             for i in range(kh):
                 for j in range(kw):
-                    toplam += cekirdek[i, j] * dolgulu[y + i, x + j]
-            sonuc[y, x] = toplam
-    return sonuc
+                    total += kernel[i, j] * padded[y + i, x + j]
+            result[y, x] = total
+    return result
 
 
-# ---------------------------------------------------------------- gri tonlama
+# ------------------------------------------------------------------ grayscale
 
-def test_gri_tonlama_saf_renkler():
+def test_grayscale_pure_colors():
     rgb = np.array([[[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 255]]], dtype=np.uint8)
-    gri = gri_tonlama(rgb)
-    assert np.allclose(gri[0], [0.299 * 255, 0.587 * 255, 0.114 * 255, 255.0])
+    gray = to_grayscale(rgb)
+    assert np.allclose(gray[0], [0.299 * 255, 0.587 * 255, 0.114 * 255, 255.0])
 
 
-# --------------------------------------------------------------- konvolüsyon
+# ---------------------------------------------------------------- convolution
 
-def test_birim_cekirdek_gorseli_degistirmez():
+def test_identity_kernel_keeps_image():
     g = RNG.random((20, 17)) * 255
-    birim = np.zeros((3, 3))
-    birim[1, 1] = 1.0
-    assert np.allclose(konvolusyon(g, birim), g)
-    assert np.allclose(konvolusyon(g, birim, tile=True), g)
+    identity = np.zeros((3, 3))
+    identity[1, 1] = 1.0
+    assert np.allclose(convolve(g, identity), g)
+    assert np.allclose(convolve(g, identity, tile=True), g)
 
 
-def test_kutu_cekirdegi_ortalama_alir():
+def test_box_kernel_averages():
     g = RNG.random((10, 10))
-    kutu = np.ones((3, 3)) / 9.0
-    sonuc = konvolusyon(g, kutu)
-    # iç bir pikselde sonuç 3x3 komşuluğun ortalaması olmalı
-    assert np.isclose(sonuc[4, 6], g[3:6, 5:8].mean())
-    # sabit görselin ortalaması yine kendisidir
-    assert np.allclose(konvolusyon(np.full((6, 6), 7.0), kutu), 7.0)
+    box = np.ones((3, 3)) / 9.0
+    result = convolve(g, box)
+    # at an interior pixel the result must be the mean of the 3x3 neighborhood
+    assert np.isclose(result[4, 6], g[3:6, 5:8].mean())
+    # the mean of a constant image is the image itself
+    assert np.allclose(convolve(np.full((6, 6), 7.0), box), 7.0)
 
 
-def test_konvolusyon_referansla_ayni():
+def test_convolve_matches_reference():
     g = RNG.random((12, 9))
-    for cekirdek in (np.ones((3, 3)) / 9, RNG.random((5, 3)), RNG.random((1, 7))):
-        assert np.allclose(konvolusyon(g, cekirdek), referans_konvolusyon(g, cekirdek))
+    for kernel in (np.ones((3, 3)) / 9, RNG.random((5, 3)), RNG.random((1, 7))):
+        assert np.allclose(convolve(g, kernel), reference_convolve(g, kernel))
 
 
-# ----------------------------------------------------------------- Gaussian
+# ------------------------------------------------------------------- Gaussian
 
-def test_gauss_cekirdek_toplami_bir_ve_simetrik():
+def test_gaussian_kernel_sums_to_one_and_is_symmetric():
     for sigma in (0.5, 1.0, 2.5, 6.0):
-        k1 = gauss_cekirdek_1d(sigma)
-        k2 = gauss_cekirdek_2d(sigma)
+        k1 = gaussian_kernel_1d(sigma)
+        k2 = gaussian_kernel_2d(sigma)
         assert np.isclose(k1.sum(), 1.0) and np.isclose(k2.sum(), 1.0)
         assert np.allclose(k1, k1[::-1])
         assert np.allclose(k2, k2.T) and np.allclose(k2, k2[::-1, ::-1])
-        assert np.argmax(k1) == len(k1) // 2          # tepe noktası ortada
+        assert np.argmax(k1) == len(k1) // 2          # the peak is in the middle
 
 
-def test_ayrilabilir_gauss_2d_ile_ayni():
+def test_separable_gaussian_matches_2d():
     g = RNG.random((30, 25))
     sigma = 1.5
-    assert np.allclose(gauss_bulanik(g, sigma), konvolusyon(g, gauss_cekirdek_2d(sigma)))
+    assert np.allclose(gaussian_blur(g, sigma), convolve(g, gaussian_kernel_2d(sigma)))
 
 
-# -------------------------------------------------------------------- Sobel
+# ---------------------------------------------------------------------- Sobel
 
-def test_sobel_dikey_kenar():
+def test_sobel_vertical_edge():
     g = np.zeros((9, 9))
-    g[:, 5:] = 1.0                                    # sol koyu, sağ açık: dikey kenar
+    g[:, 5:] = 1.0                                    # dark left, light right: vertical edge
     gx, gy = sobel(g)
-    assert gx[4, 4] > 3.0 and gx[4, 5] > 3.0          # kenarda yatay gradyan büyük (4)
-    assert np.allclose(gx[:, :3], 0) and np.allclose(gx[:, 7:], 0)   # kenardan uzakta 0
-    assert np.allclose(gy, 0)                         # dikey gradyan her yerde 0
+    assert gx[4, 4] > 3.0 and gx[4, 5] > 3.0          # large horizontal gradient at the edge (4)
+    assert np.allclose(gx[:, :3], 0) and np.allclose(gx[:, 7:], 0)   # 0 away from the edge
+    assert np.allclose(gy, 0)                         # vertical gradient is 0 everywhere
 
 
-def test_sobel_yatay_kenar_y_yukari():
+def test_sobel_horizontal_edge_y_up():
     g = np.zeros((9, 9))
-    g[:4, :] = 1.0                                    # üst açık, alt koyu
+    g[:4, :] = 1.0                                    # light top, dark bottom
     gx, gy = sobel(g)
     assert np.allclose(gx, 0)
-    assert gy[4, 4] > 3.0                             # yukarı doğru artış -> gy pozitif
+    assert gy[4, 4] > 3.0                             # rising upward -> gy is positive
 
 
-# --------------------------------------------------------------- normal map
+# ----------------------------------------------------------------- normal map
 
-def test_duz_gorselde_normal_map_mavi():
-    for y_ters in (False, True):
-        n = normal_map(np.full((16, 16), 0.4), siddet=5.0, y_ters=y_ters)
+def test_flat_image_gives_blue_normal_map():
+    for flip_y in (False, True):
+        n = normal_map(np.full((16, 16), 0.4), strength=5.0, flip_y=flip_y)
         assert n.dtype == np.uint8
         assert np.all(n == np.array([128, 128, 255], dtype=np.uint8))
 
 
-def test_egimli_height_map_normal_x():
-    rampa = np.tile(np.linspace(0, 1, 32), (32, 1))  # soldan sağa yükselen yüzey
-    n = normal_map(rampa, siddet=2.0)
-    ic = n[2:-2, 2:-2].astype(int)
-    assert np.all(ic[..., 0] < 128)                   # normal sola (-x) eğilir
-    assert np.all(ic[..., 1] == 128)                  # y yönünde eğim yok
-    # şiddet artınca eğim artar
-    n_sert = normal_map(rampa, siddet=8.0)
-    assert n_sert[16, 16, 0] < n[16, 16, 0]
+def test_sloped_height_map_tilts_normal_x():
+    ramp = np.tile(np.linspace(0, 1, 32), (32, 1))   # surface rising from left to right
+    n = normal_map(ramp, strength=2.0)
+    inner = n[2:-2, 2:-2].astype(int)
+    assert np.all(inner[..., 0] < 128)                # the normal tilts left (-x)
+    assert np.all(inner[..., 1] == 128)               # no slope in y
+    # a larger strength gives a larger tilt
+    n_strong = normal_map(ramp, strength=8.0)
+    assert n_strong[16, 16, 0] < n[16, 16, 0]
 
 
-def test_y_ters_yesil_kanali_cevirir():
-    rampa = np.tile(np.linspace(0, 1, 32)[:, None], (1, 32))   # yukarıdan aşağı artan
-    gl = normal_map(rampa)
-    dx = normal_map(rampa, y_ters=True)
+def test_flip_y_flips_green_channel():
+    ramp = np.tile(np.linspace(0, 1, 32)[:, None], (1, 32))   # rising from top to bottom
+    gl = normal_map(ramp)
+    dx = normal_map(ramp, flip_y=True)
     assert gl[16, 16, 1] > 128 and dx[16, 16, 1] < 128
     assert abs(int(gl[16, 16, 1]) + int(dx[16, 16, 1]) - 255) <= 1
     assert np.array_equal(gl[..., 0], dx[..., 0]) and np.array_equal(gl[..., 2], dx[..., 2])
 
 
-def test_normal_vektorleri_birim_uzunlukta():
-    n = normal_vektorleri(RNG.random((20, 20)), siddet=3.0)
+def test_normal_vectors_have_unit_length():
+    n = normal_vectors(RNG.random((20, 20)), strength=3.0)
     assert np.allclose(np.linalg.norm(n, axis=-1), 1.0)
 
 
-# --------------------------------------------------------------- tile (wrap)
+# ---------------------------------------------------------------- tile (wrap)
 
-def test_tile_modu_kaydirmaya_esdegerli():
-    """wrap dolgusu, görseli halka gibi yorumlar: önce kaydırıp işlemek ile
-    işleyip kaydırmak aynı sonucu vermeli. Bu, sol ve sağ kenarın birbirinin
-    devamı gibi işlendiği (ek yeri olmadığı) anlamına gelir."""
+def test_tile_mode_is_shift_equivariant():
+    """Wrap padding treats the image as a ring: shifting first and then
+    processing must give the same result as processing and then shifting.
+    This means the left and right edges are processed as a continuation of
+    each other (no seam)."""
     g = RNG.random((40, 48)) * 255
     k = 17
-    assert np.allclose(gauss_bulanik(np.roll(g, k, axis=1), 3.0, tile=True),
-                       np.roll(gauss_bulanik(g, 3.0, tile=True), k, axis=1))
+    assert np.allclose(gaussian_blur(np.roll(g, k, axis=1), 3.0, tile=True),
+                       np.roll(gaussian_blur(g, 3.0, tile=True), k, axis=1))
     rgb = np.stack([g] * 3, axis=-1)
     h1 = height_map(np.roll(rgb, k, axis=1), tile=True)
     h2 = np.roll(height_map(rgb, tile=True), k, axis=1)
     assert np.allclose(h1, h2)
     assert np.array_equal(normal_map(np.roll(h2, 5, axis=0), tile=True),
                           np.roll(normal_map(h2, tile=True), 5, axis=0))
-    # reflect modunda bu eşitlik bozulur (ek yeri oluşur)
-    assert not np.allclose(gauss_bulanik(np.roll(g, k, axis=1), 3.0, tile=False),
-                           np.roll(gauss_bulanik(g, 3.0, tile=False), k, axis=1))
+    # in reflect mode this equality breaks (a seam appears)
+    assert not np.allclose(gaussian_blur(np.roll(g, k, axis=1), 3.0, tile=False),
+                           np.roll(gaussian_blur(g, 3.0, tile=False), k, axis=1))
 
 
-def test_tile_kenar_surekliligi():
-    """Sol ve sağ kenarı farklı olan bir görselde, tile modunda son sütun ile
-    ilk sütun arasındaki fark, görselin iç komşu farkları gibi küçük olmalı."""
+def test_tile_edge_continuity():
+    """In an image whose left and right edges differ, in tile mode the
+    difference between the last and the first column must be as small as the
+    differences between neighboring columns inside the image."""
     g = np.zeros((20, 40))
-    g[:, :20] = 1.0                                   # sol yarı açık, sağ yarı koyu
-    b = gauss_bulanik(g, 4.0, tile=True)
-    ek_yeri = np.abs(b[:, 0] - b[:, -1]).max()
-    ic_en_buyuk = np.abs(np.diff(b, axis=1)).max()
-    assert ek_yeri <= ic_en_buyuk + 1e-9
-    # wrap ile kenarlar komşu: koyu sağ kenar sol kenarı biraz karartır
+    g[:, :20] = 1.0                                   # light left half, dark right half
+    b = gaussian_blur(g, 4.0, tile=True)
+    seam = np.abs(b[:, 0] - b[:, -1]).max()
+    largest_inner = np.abs(np.diff(b, axis=1)).max()
+    assert seam <= largest_inner + 1e-9
+    # with wrap the edges are neighbors: the dark right edge darkens the left edge a little
     assert b[10, 0] < 0.99
 
 
-# -------------------------------------------------------- histogram eşitleme
+# ----------------------------------------------------- histogram equalization
 
-def test_histogram_esitleme_araligi_yayar():
-    g = RNG.integers(100, 141, size=(64, 64)).astype(float)   # dar aralık: 100-140
-    e = histogram_esitle(g)
+def test_histogram_equalization_spreads_range():
+    g = RNG.integers(100, 141, size=(64, 64)).astype(float)   # narrow range: 100-140
+    e = equalize_histogram(g)
     assert e.min() == 0.0 and e.max() == 255.0
-    # sıralama korunur (monoton dönüşüm)
+    # the ordering is preserved (monotonic mapping)
     assert np.all(np.diff(e.ravel()[np.argsort(g.ravel(), kind="stable")]) >= 0)
 
 
-def test_histogram_esitleme_sabit_gorsel_cokmez():
-    assert np.allclose(histogram_esitle(np.full((5, 5), 80.0)), 80.0)
+def test_histogram_equalization_constant_image_does_not_crash():
+    assert np.allclose(equalize_histogram(np.full((5, 5), 80.0)), 80.0)
 
 
-# ------------------------------------------------------- height map ve AO
+# ---------------------------------------------------------- height map and AO
 
-def test_height_map_aralik_ve_ters():
+def test_height_map_range_and_invert():
     rgb = (RNG.random((32, 32, 3)) * 255).astype(np.uint8)
     h = height_map(rgb)
     assert h.shape == (32, 32) and np.isclose(h.min(), 0) and np.isclose(h.max(), 1)
-    assert np.allclose(height_map(rgb, ters=True), 1 - h)
+    assert np.allclose(height_map(rgb, invert=True), 1 - h)
 
 
-def test_isik_temizleme_gradyani_siler():
-    """Sağa doğru giderek aydınlanan bir fotoğraf: ışık temizlenmezse sağ taraf
-    'yüksek' çıkar; temizlenince sol ve sağ ortalama yükseklik yakınlaşır."""
-    doku = RNG.random((64, 64)) * 40
-    isik = np.tile(np.linspace(0, 200, 64), (64, 1))
-    rgb = np.stack([doku + isik] * 3, axis=-1)
-    fark_ham = abs(height_map(rgb, isik_temizle=False)[:, :16].mean()
-                   - height_map(rgb, isik_temizle=False)[:, -16:].mean())
-    temiz = height_map(rgb, isik_temizle=True, isik_sigma=4)
-    fark_temiz = abs(temiz[:, 8:24].mean() - temiz[:, -24:-8].mean())
-    assert fark_temiz < fark_ham / 3
+def test_lighting_removal_removes_gradient():
+    """A photo that gets brighter toward the right: without lighting removal
+    the right side comes out 'high'; with it, the mean height of the left and
+    right sides gets close."""
+    texture = RNG.random((64, 64)) * 40
+    light = np.tile(np.linspace(0, 200, 64), (64, 1))
+    rgb = np.stack([texture + light] * 3, axis=-1)
+    raw_gap = abs(height_map(rgb, remove_lighting=False)[:, :16].mean()
+                  - height_map(rgb, remove_lighting=False)[:, -16:].mean())
+    cleaned = height_map(rgb, remove_lighting=True, lighting_sigma=4)
+    cleaned_gap = abs(cleaned[:, 8:24].mean() - cleaned[:, -24:-8].mean())
+    assert cleaned_gap < raw_gap / 3
 
 
-def test_ao_cukurlar_karanlik():
+def test_ao_darkens_pits():
     h = np.ones((31, 31))
-    h[13:18, 13:18] = 0.0                             # ortada bir çukur
+    h[13:18, 13:18] = 0.0                             # a pit in the middle
     ao = ambient_occlusion(h, sigma=4.0)
     assert ao[15, 15] < 0.2 and np.isclose(ao[0, 0], 1.0)
-    assert np.allclose(ambient_occlusion(np.full((8, 8), 0.5)), 1.0)   # düz: gölge yok
+    assert np.allclose(ambient_occlusion(np.full((8, 8), 0.5)), 1.0)   # flat: no occlusion
 
 
-# --------------------------------------------------- önizleme hesapları
+# ------------------------------------------------------- preview computations
 
-def test_lambert_aydinlatma():
-    duz = np.zeros((4, 4, 3))
-    duz[..., 2] = 1.0
-    renk = np.ones((4, 4, 3))
-    assert np.allclose(aydinlat(renk, duz, np.array([0.0, 0.0, 1.0])), 1.0)   # tepeden ışık
-    # ışık yüzeyin altından -> sadece ortam ışığı kalır
-    assert np.all(aydinlat(renk, duz, np.array([0.0, 0.0, -1.0])) < 0.2)
-    L = isik_yonu(100, 50, 50, 50, 50)                # fare sağda -> ışık +x
+def test_lambert_shading():
+    flat = np.zeros((4, 4, 3))
+    flat[..., 2] = 1.0
+    color = np.ones((4, 4, 3))
+    assert np.allclose(shade(color, flat, np.array([0.0, 0.0, 1.0])), 1.0)   # light from above
+    # light from below the surface -> only the ambient light remains
+    assert np.all(shade(color, flat, np.array([0.0, 0.0, -1.0])) < 0.2)
+    L = light_direction(100, 50, 50, 50, 50)          # mouse on the right -> light +x
     assert L[0] > 0 and np.isclose(L[1], 0) and L[2] > 0 and np.isclose(np.linalg.norm(L), 1)
-    assert isik_yonu(50, 0, 50, 50, 50)[1] > 0         # fare yukarıda -> ışık +y
-    assert np.allclose(normal_rgb_coz(np.array([[[128, 128, 255]]], dtype=np.uint8)),
+    assert light_direction(50, 0, 50, 50, 50)[1] > 0  # mouse at the top -> light +y
+    assert np.allclose(decode_normal_map(np.array([[[128, 128, 255]]], dtype=np.uint8)),
                        [0, 0, 1], atol=0.01)
 
 
-def test_karsilastirma_sade_duz_haritali_kabartmali():
-    """Tek renkli bir dokuda ortada bir tümsek: sade görüntü her yerde aynı
-    parlaklıkta olmalı (harita yok), haritalı görüntüde tümseğin ışığa bakan
-    yüzü karşı yüzünden daha parlak olmalı."""
+def test_compare_plain_is_flat_and_mapped_has_relief():
+    """A single-colored texture with a bump in the middle: the plain image must
+    have the same brightness everywhere (no maps), and in the mapped image the
+    side of the bump facing the light must be brighter than the opposite side."""
     y, x = np.mgrid[0:64, 0:64]
-    tumsek = np.exp(-((x - 32) ** 2 + (y - 32) ** 2) / (2 * 8.0 ** 2))
+    bump = np.exp(-((x - 32) ** 2 + (y - 32) ** 2) / (2 * 8.0 ** 2))
     rgb = np.full((64, 64, 3), 150, dtype=np.uint8)
-    veri = onizleme_verisi(rgb, tumsek, normal_map(tumsek, siddet=4.0))
-    isik = isik_yonu(100, 0, 0, 0, 100)                   # ışık sağdan (+x)
-    sade, haritali = karsilastirma(veri, isik)
-    assert np.allclose(sade, sade[0, 0])                  # sade: tamamen düz
-    h, w = haritali.shape[:2]
-    sag = haritali[h // 2, int(w * 0.62), 0]              # tümseğin sağ (ışığa bakan) yüzü
-    sol = haritali[h // 2, int(w * 0.38), 0]              # sol (gölgedeki) yüzü
-    assert sag > sol + 0.1
+    data = build_preview_data(rgb, bump, normal_map(bump, strength=4.0))
+    light = light_direction(100, 0, 0, 0, 100)        # light from the right (+x)
+    plain, mapped = compare(data, light)
+    assert np.allclose(plain, plain[0, 0])            # plain: completely flat
+    h, w = mapped.shape[:2]
+    right = mapped[h // 2, int(w * 0.62), 0]          # right side of the bump (facing the light)
+    left = mapped[h // 2, int(w * 0.38), 0]           # left side (in shadow)
+    assert right > left + 0.1
 
 
-# ------------------------------------------------------------------ hız
+# ---------------------------------------------------------------------- speed
 
-def test_1024_hiz():
+def test_1024_speed():
     rgb = (RNG.random((1024, 1024, 3)) * 255).astype(np.uint8)
     t = time.perf_counter()
     h = height_map(rgb, tile=True)
     normal_map(h, tile=True)
     ambient_occlusion(h, tile=True)
-    sure = time.perf_counter() - t
-    print(f"    1024x1024 tam işlem hattı: {sure:.2f} sn")
-    assert sure < 15.0
+    elapsed = time.perf_counter() - t
+    print(f"    1024x1024 full pipeline: {elapsed:.2f} s")
+    assert elapsed < 15.0
 
 
-# ---------------------------------------------------------- basit çalıştırıcı
+# -------------------------------------------------------------- simple runner
 
 if __name__ == "__main__":
-    testler = [(ad, f) for ad, f in sorted(globals().items()) if ad.startswith("test_") and callable(f)]
-    basarisiz = 0
-    for ad, f in testler:
+    tests = [(name, f) for name, f in sorted(globals().items()) if name.startswith("test_") and callable(f)]
+    failed = 0
+    for name, f in tests:
         try:
             f()
-            print(f"GEÇTİ    {ad}")
-        except Exception as hata:                     # noqa: BLE001
-            basarisiz += 1
-            print(f"KALDI    {ad}: {type(hata).__name__} {hata}")
-    print(f"\n{len(testler) - basarisiz}/{len(testler)} test geçti.")
-    sys.exit(1 if basarisiz else 0)
+            print(f"PASS    {name}")
+        except Exception as error:                    # noqa: BLE001
+            failed += 1
+            print(f"FAIL    {name}: {type(error).__name__} {error}")
+    print(f"\n{len(tests) - failed}/{len(tests)} tests passed.")
+    sys.exit(1 if failed else 0)

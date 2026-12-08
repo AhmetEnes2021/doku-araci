@@ -1,179 +1,186 @@
-"""Temel görüntü işleme adımları: hepsi NumPy ile elle yazıldı.
+"""Basic image processing steps, all written by hand with NumPy.
 
-Bu dosyada hazır görüntü işleme fonksiyonu (cv2, scipy, skimage) kullanılmaz.
-Her fonksiyon bir dizi alır, yeni bir dizi döndürür (girdiyi değiştirmez).
+No ready-made image processing function (cv2, scipy, skimage) is used in this
+file. Every function takes an array and returns a new array (the input is not
+modified).
 """
 
 import numpy as np
 
 
 # --------------------------------------------------------------------------
-# Gri tonlama ve histogram
+# Grayscale and histogram
 # --------------------------------------------------------------------------
 
-def gri_tonlama(rgb):
-    """Bu fonksiyon RGB görseli tek kanallı griye çevirir.
+def to_grayscale(rgb):
+    """Convert an RGB image to a single gray channel.
 
-    Ağırlıklar (0.299, 0.587, 0.114) insan gözünün renk hassasiyetinden gelir:
-    göz yeşile en çok, maviye en az duyarlıdır. Çıktı 0-255 aralığında float.
+    The weights (0.299, 0.587, 0.114) come from the sensitivity of the human
+    eye: it is most sensitive to green and least to blue. The output is float
+    in the 0-255 range.
     """
     rgb = np.asarray(rgb, dtype=np.float64)
-    if rgb.ndim == 2:                      # zaten gri
+    if rgb.ndim == 2:                      # already gray
         return rgb.copy()
-    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]   # varsa alfa kanalı yok sayılır
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]   # an alpha channel, if any, is ignored
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
-def histogram(gri):
-    """Bu fonksiyon 0-255 arası her parlaklık değerinden kaç piksel olduğunu sayar."""
-    degerler = np.clip(np.round(gri), 0, 255).astype(np.int64)
-    return np.bincount(degerler.ravel(), minlength=256)
+def histogram(gray):
+    """Count how many pixels have each brightness value from 0 to 255."""
+    values = np.clip(np.round(gray), 0, 255).astype(np.int64)
+    return np.bincount(values.ravel(), minlength=256)
 
 
-def histogram_esitle(gri):
-    """Bu fonksiyon histogram eşitleme yapar, çünkü dar bir aralığa sıkışmış
-    parlaklıkları 0-255'e yayınca yükseklik farkları belirginleşir.
+def equalize_histogram(gray):
+    """Equalize the histogram, because spreading brightness values that are
+    squeezed into a narrow range over 0-255 makes height differences stand out.
 
-    Yöntem: birikimli histogram (CDF) bir "dönüşüm tablosu" olarak kullanılır.
-    yeni_deger = (cdf[v] - cdf_min) / (toplam - cdf_min) * 255
+    Method: the cumulative histogram (CDF) is used as a lookup table.
+    new_value = (cdf[v] - cdf_min) / (total - cdf_min) * 255
     """
-    degerler = np.clip(np.round(gri), 0, 255).astype(np.int64)
-    cdf = np.cumsum(histogram(degerler))
-    cdf_min = cdf[cdf > 0][0]              # ilk dolu kutunun birikimli değeri
-    toplam = degerler.size
-    if toplam == cdf_min:                  # tüm pikseller aynı: eşitlenecek bir şey yok
-        return degerler.astype(np.float64)
-    tablo = (cdf - cdf_min) / (toplam - cdf_min) * 255.0
-    return np.clip(tablo, 0, 255)[degerler]
+    values = np.clip(np.round(gray), 0, 255).astype(np.int64)
+    cdf = np.cumsum(histogram(values))
+    cdf_min = cdf[cdf > 0][0]              # cumulative count of the first non-empty bin
+    total = values.size
+    if total == cdf_min:                   # every pixel is the same: nothing to equalize
+        return values.astype(np.float64)
+    table = (cdf - cdf_min) / (total - cdf_min) * 255.0
+    return np.clip(table, 0, 255)[values]
 
 
-def normalize_0_1(dizi):
-    """Bu fonksiyon diziyi en küçük değer 0, en büyük değer 1 olacak şekilde ölçekler.
+def normalize_01(array):
+    """Scale an array so that its smallest value is 0 and its largest is 1.
 
-    Sabit bir dizide bölme sıfıra gitmesin diye sıfır dizisi döndürülür.
+    A constant array returns zeros, to avoid dividing by zero.
     """
-    dizi = np.asarray(dizi, dtype=np.float64)
-    en_kucuk, en_buyuk = dizi.min(), dizi.max()
-    if en_buyuk - en_kucuk < 1e-12:
-        return np.zeros_like(dizi)
-    return (dizi - en_kucuk) / (en_buyuk - en_kucuk)
+    array = np.asarray(array, dtype=np.float64)
+    lowest, highest = array.min(), array.max()
+    if highest - lowest < 1e-12:
+        return np.zeros_like(array)
+    return (array - lowest) / (highest - lowest)
 
 
 # --------------------------------------------------------------------------
-# Konvolüsyon
+# Convolution
 # --------------------------------------------------------------------------
 
-def kenar_doldur(goruntu, dolgu_y, dolgu_x, tile=False):
-    """Bu fonksiyon görselin kenarlarına dolgu ekler, çünkü çekirdek kenar
-    piksellerde görselin dışına taşar.
+def pad_edges(image, pad_y, pad_x, tile=False):
+    """Pad the borders of an image, because the kernel reaches outside the
+    image at edge pixels.
 
-    tile=False -> 'reflect': kenar ayna gibi yansıtılır (doğal görünür).
-    tile=True  -> 'wrap'   : sağdan taşan kısım soldan gelir; böylece doku
-                             yan yana dizildiğinde ek yeri görünmez.
+    tile=False -> 'reflect': the border is mirrored (looks natural).
+    tile=True  -> 'wrap'   : what runs past the right edge comes from the left,
+                             so no seam shows when the texture is repeated.
     """
-    mod = "wrap" if tile else "reflect"
-    return np.pad(goruntu, ((dolgu_y, dolgu_y), (dolgu_x, dolgu_x)), mode=mod)
+    mode = "wrap" if tile else "reflect"
+    return np.pad(image, ((pad_y, pad_y), (pad_x, pad_x)), mode=mode)
 
 
-def konvolusyon(goruntu, cekirdek, tile=False):
-    """Bu fonksiyon 2D konvolüsyonu "kaydırılmış dizilerin toplamı" ile yapar.
+def convolve(image, kernel, tile=False):
+    """2D convolution computed as a "sum of shifted arrays".
 
-    Piksel piksel gezmek yerine çekirdeğin her hücresi için görselin kaydırılmış
-    bir kopyasını o hücrenin ağırlığıyla çarpıp topluyoruz:
-        sonuc = sum_{i,j} cekirdek[i, j] * dolgulu[i : i+h, j : j+w]
-    Döngü yalnızca çekirdek hücreleri üzerinde döner (3x3 için 9 tur), her tur
-    tüm görsel üzerinde tek bir NumPy işlemidir; bu yüzden hızlıdır.
+    Instead of visiting pixels one by one, for every kernel cell a shifted copy
+    of the image is multiplied by that cell's weight and added up:
+        result = sum_{i,j} kernel[i, j] * padded[i : i+h, j : j+w]
+    The loop runs over the kernel cells only (9 iterations for 3x3) and each
+    iteration is a single NumPy operation on the whole image, so it is fast.
 
-    Not: Çekirdeği ters çevirmiyoruz (matematikte buna korelasyon denir;
-    OpenCV filter2D de böyle çalışır). Gaussian ve kutu çekirdekleri simetrik
-    olduğu için fark etmez; Sobel çekirdeklerini bu tanıma göre yazdık.
+    Note: the kernel is not flipped (mathematically this is correlation;
+    OpenCV filter2D works the same way). It makes no difference for the
+    symmetric Gaussian and box kernels; the Sobel kernels are written for this
+    definition.
     """
-    goruntu = np.asarray(goruntu, dtype=np.float64)
-    cekirdek = np.asarray(cekirdek, dtype=np.float64)
-    kh, kw = cekirdek.shape
+    image = np.asarray(image, dtype=np.float64)
+    kernel = np.asarray(kernel, dtype=np.float64)
+    kh, kw = kernel.shape
     if kh % 2 == 0 or kw % 2 == 0:
-        raise ValueError("Çekirdek boyutları tek sayı olmalı (merkez pikseli olsun diye).")
+        raise ValueError("Kernel dimensions must be odd (so that there is a center pixel).")
 
-    h, w = goruntu.shape
-    dolgulu = kenar_doldur(goruntu, kh // 2, kw // 2, tile)
-    sonuc = np.zeros((h, w), dtype=np.float64)
+    h, w = image.shape
+    padded = pad_edges(image, kh // 2, kw // 2, tile)
+    result = np.zeros((h, w), dtype=np.float64)
     for i in range(kh):
         for j in range(kw):
-            agirlik = cekirdek[i, j]
-            if agirlik != 0.0:             # sıfır ağırlıklı hücre katkı yapmaz, atla
-                sonuc += agirlik * dolgulu[i:i + h, j:j + w]
-    return sonuc
+            weight = kernel[i, j]
+            if weight != 0.0:              # a zero-weight cell contributes nothing, skip it
+                result += weight * padded[i:i + h, j:j + w]
+    return result
 
 
 # --------------------------------------------------------------------------
-# Gaussian bulanıklaştırma
+# Gaussian blur
 # --------------------------------------------------------------------------
 
-def gauss_cekirdek_1d(sigma):
-    """Bu fonksiyon 1 boyutlu Gaussian çekirdeği üretir: g(x) = exp(-x^2 / (2 sigma^2)).
+def gaussian_kernel_1d(sigma):
+    """Build a 1D Gaussian kernel: g(x) = exp(-x^2 / (2 sigma^2)).
 
-    Yarıçap 3*sigma alınır, çünkü eğrinin %99.7'si bu aralıktadır. Toplam 1'e
-    bölünür ki bulanıklaştırma görselin ortalama parlaklığını değiştirmesin.
+    The radius is 3*sigma, because 99.7% of the curve lies in that range. The
+    kernel is divided by its sum so that blurring does not change the average
+    brightness of the image.
     """
-    yaricap = max(1, int(np.ceil(3 * sigma)))
-    x = np.arange(-yaricap, yaricap + 1, dtype=np.float64)
+    radius = max(1, int(np.ceil(3 * sigma)))
+    x = np.arange(-radius, radius + 1, dtype=np.float64)
     g = np.exp(-(x ** 2) / (2 * sigma ** 2))
     return g / g.sum()
 
 
-def gauss_cekirdek_2d(sigma):
-    """Bu fonksiyon 2D Gaussian çekirdeği üretir: 1D çekirdeğin kendisiyle dış çarpımı."""
-    g = gauss_cekirdek_1d(sigma)
+def gaussian_kernel_2d(sigma):
+    """Build a 2D Gaussian kernel: the outer product of the 1D kernel with itself."""
+    g = gaussian_kernel_1d(sigma)
     return np.outer(g, g)
 
 
-def gauss_bulanik(goruntu, sigma, tile=False):
-    """Bu fonksiyon görseli Gaussian ile bulanıklaştırır.
+def gaussian_blur(image, sigma, tile=False):
+    """Blur an image with a Gaussian.
 
-    2D Gaussian "ayrılabilir" bir çekirdektir: önce satırlarda (1 x k), sonra
-    sütunlarda (k x 1) 1D çekirdek uygulamak, k x k çekirdekle aynı sonucu verir
-    ama k*k yerine 2*k işlem yapar. Büyük sigmada bu çok büyük hız farkıdır.
+    The 2D Gaussian is a "separable" kernel: applying the 1D kernel to the rows
+    (1 x k) and then to the columns (k x 1) gives the same result as the k x k
+    kernel with 2*k operations instead of k*k. For a large sigma this is a huge
+    speed difference.
     """
-    goruntu = np.asarray(goruntu, dtype=np.float64)
+    image = np.asarray(image, dtype=np.float64)
     if sigma <= 0:
-        return goruntu.copy()
-    g = gauss_cekirdek_1d(sigma)
-    yatay = konvolusyon(goruntu, g[np.newaxis, :], tile)    # 1 x k
-    return konvolusyon(yatay, g[:, np.newaxis], tile)        # k x 1
+        return image.copy()
+    g = gaussian_kernel_1d(sigma)
+    horizontal = convolve(image, g[np.newaxis, :], tile)    # 1 x k
+    return convolve(horizontal, g[:, np.newaxis], tile)     # k x 1
 
 
-def yuksek_geciren(goruntu, sigma, tile=False):
-    """Bu fonksiyon geniş ölçekli parlaklık değişimlerini (aydınlatma, gölge
-    gradyanı) siler, küçük ölçekli dokuyu bırakır.
+def high_pass(image, sigma, tile=False):
+    """Remove large-scale brightness changes (lighting, shadow gradient) and
+    keep the small-scale texture.
 
-    Geniş bulanık hal = "yavaş değişen ışık". Görselden çıkarınca geriye doku
-    kalır; sonra orijinal ortalamayı geri ekleyerek değerleri yeniden ortalarız.
+    The wide blur is the "slowly varying light". Subtracting it from the image
+    leaves the texture; the original mean is then added back to re-center the
+    values.
     """
-    goruntu = np.asarray(goruntu, dtype=np.float64)
-    return goruntu - gauss_bulanik(goruntu, sigma, tile) + goruntu.mean()
+    image = np.asarray(image, dtype=np.float64)
+    return image - gaussian_blur(image, sigma, tile) + image.mean()
 
 
 # --------------------------------------------------------------------------
 # Sobel
 # --------------------------------------------------------------------------
 
-# gx = sağ - sol  (x sağa doğru artar)
+# gx = right - left  (x grows to the right)
 SOBEL_X = np.array([[-1, 0, 1],
                     [-2, 0, 2],
                     [-1, 0, 1]], dtype=np.float64)
 
-# gy = üst - alt  (y YUKARI doğru artar). Görselde satır numarası aşağı doğru
-# artar; ama OpenGL/Unity normal map'lerinde Y ekseni yukarıyı gösterir. Bu
-# yüzden üst satırı pozitif aldık.
+# gy = top - bottom  (y grows UPWARD). In an image the row index grows
+# downward, but in OpenGL/Unity normal maps the Y axis points up, so the top
+# row is taken as positive.
 SOBEL_Y = np.array([[ 1,  2,  1],
                     [ 0,  0,  0],
                     [-1, -2, -1]], dtype=np.float64)
 
 
-def sobel(goruntu, tile=False):
-    """Bu fonksiyon her pikselde yatay (gx) ve dikey (gy) türevi hesaplar.
+def sobel(image, tile=False):
+    """Compute the horizontal (gx) and vertical (gy) derivative at every pixel.
 
-    Sobel çekirdeği bir fark (türev) ile çapraz yönde küçük bir yumuşatmayı
-    (1-2-1) birleştirir; böylece gürültüye karşı basit farktan daha dayanıklıdır.
+    The Sobel kernel combines a difference (derivative) with a small smoothing
+    (1-2-1) in the perpendicular direction, so it is more robust to noise than
+    a plain difference.
     """
-    return konvolusyon(goruntu, SOBEL_X, tile), konvolusyon(goruntu, SOBEL_Y, tile)
+    return convolve(image, SOBEL_X, tile), convolve(image, SOBEL_Y, tile)

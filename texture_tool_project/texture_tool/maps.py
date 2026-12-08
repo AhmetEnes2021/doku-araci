@@ -1,126 +1,129 @@
-"""Height map, normal map ve ambient occlusion üretimi.
+"""Height map, normal map and ambient occlusion generation.
 
-Hepsi operations.py'deki elle yazılmış adımları sırayla birleştirir.
+Everything here chains the hand-written steps from operations.py.
 """
 
 import numpy as np
 
-from .operations import (gauss_bulanik, gri_tonlama, histogram_esitle,
-                       normalize_0_1, sobel, yuksek_geciren)
+from .operations import (equalize_histogram, gaussian_blur, high_pass,
+                         normalize_01, sobel, to_grayscale)
 
-VARSAYILAN_SIGMALAR = (1.0, 4.0, 12.0)    # ince, orta, geniş detay
-VARSAYILAN_AGIRLIKLAR = (0.5, 0.3, 0.2)
-
-
-def varsayilan_isik_sigma(sekil):
-    """Bu fonksiyon aydınlatma temizleme için sigma seçer: görselin büyük
-    kenarının 1/16'sı. Bundan büyük yapılar "ışık", küçükler "doku" sayılır."""
-    return max(sekil[0], sekil[1]) / 16.0
+DEFAULT_SIGMAS = (1.0, 4.0, 12.0)     # fine, medium, coarse detail
+DEFAULT_WEIGHTS = (0.5, 0.3, 0.2)
 
 
-def height_map(rgb, isik_temizle=True, isik_sigma=None,
-               sigmalar=VARSAYILAN_SIGMALAR, agirliklar=VARSAYILAN_AGIRLIKLAR,
-               ters=False, tile=False):
-    """Bu fonksiyon renkli görselden 0-1 aralığında bir yükseklik haritası üretir.
-    Adımların ayrıntısı için height_map_adimlari'na bakın."""
-    return height_map_adimlari(rgb, isik_temizle, isik_sigma, sigmalar, agirliklar,
-                               ters, tile)["height"]
+def default_lighting_sigma(shape):
+    """Pick the sigma for lighting removal: 1/16 of the longer side of the image.
+    Structures larger than this count as "light", smaller ones as "texture"."""
+    return max(shape[0], shape[1]) / 16.0
 
 
-def height_map_adimlari(rgb, isik_temizle=True, isik_sigma=None,
-                        sigmalar=VARSAYILAN_SIGMALAR, agirliklar=VARSAYILAN_AGIRLIKLAR,
-                        ters=False, tile=False):
-    """Bu fonksiyon height map'i üretirken her ara adımı da bir sözlükte döndürür,
-    çünkü arayüzde (ve sunumda) her adımın görsele ne yaptığını göstermek istiyoruz.
+def height_map(rgb, remove_lighting=True, lighting_sigma=None,
+               sigmas=DEFAULT_SIGMAS, weights=DEFAULT_WEIGHTS,
+               invert=False, tile=False):
+    """Build a height map in the 0-1 range from a color image.
+    See height_map_steps for the details of each step."""
+    return height_map_steps(rgb, remove_lighting, lighting_sigma, sigmas, weights,
+                            invert, tile)["height"]
 
-    Varsayım: açık renk = yüksek, koyu renk = çukur (taş yüzü açık, aralar
-    koyu). Adımlar:
-      1. Gri tonlama            : renk yerine tek bir "parlaklık = yükseklik" kanalı.
-      2. Aydınlatma temizleme   : yüksek geçiren filtre, fotoğraftaki ışık gradyanını siler.
-      3. Histogram eşitleme     : kontrastı 0-255'e yayar.
-      4. Çok ölçekli detay      : farklı sigmalardaki bulanık halleri ağırlıklı toplar.
-      5. (isteğe bağlı) ters    : açık renk harç gibi durumlarda yüksekliği çevirir.
 
-    Döndürülen sözlük: "gri", "isik_temiz" (temizleme kapalıysa None),
-    "esitlenmis", "olcekler" [(sigma, agirlik, bulanik), ...], "height".
-    Gri tonlu adımlar 0-255, diğerleri 0-1 aralığındadır.
+def height_map_steps(rgb, remove_lighting=True, lighting_sigma=None,
+                     sigmas=DEFAULT_SIGMAS, weights=DEFAULT_WEIGHTS,
+                     invert=False, tile=False):
+    """Build the height map and also return every intermediate step in a dict,
+    because the interface (and a presentation) shows what each step does to the
+    image.
+
+    Assumption: light = high, dark = low (the stone face is light, the gaps are
+    dark). Steps:
+      1. Grayscale              : one "brightness = height" channel instead of color.
+      2. Lighting removal       : a high-pass filter removes the light gradient of the photo.
+      3. Histogram equalization : spreads the contrast over 0-255.
+      4. Multi-scale detail     : weighted sum of versions blurred with different sigmas.
+      5. (optional) invert      : flips the height, e.g. for light-colored mortar.
+
+    Returned dict: "gray", "lighting_removed" (None when removal is off),
+    "equalized", "scales" [(sigma, weight, blurred), ...], "height".
+    The gray steps are in the 0-255 range, the others in 0-1.
     """
-    if len(sigmalar) != len(agirliklar):
-        raise ValueError("sigmalar ve agirliklar aynı sayıda olmalı.")
+    if len(sigmas) != len(weights):
+        raise ValueError("sigmas and weights must have the same number of values.")
 
-    adimlar = {"gri": gri_tonlama(rgb), "isik_temiz": None}
-    gri = adimlar["gri"]
+    steps = {"gray": to_grayscale(rgb), "lighting_removed": None}
+    gray = steps["gray"]
 
-    if isik_temizle:
-        if isik_sigma is None:
-            isik_sigma = varsayilan_isik_sigma(gri.shape)
-        gri = yuksek_geciren(gri, isik_sigma, tile)
-        gri = normalize_0_1(gri) * 255.0          # eşitlemeden önce 0-255'e geri getir
-        adimlar["isik_temiz"] = gri
+    if remove_lighting:
+        if lighting_sigma is None:
+            lighting_sigma = default_lighting_sigma(gray.shape)
+        gray = high_pass(gray, lighting_sigma, tile)
+        gray = normalize_01(gray) * 255.0         # back to 0-255 before equalization
+        steps["lighting_removed"] = gray
 
-    esit = histogram_esitle(gri) / 255.0
-    adimlar["esitlenmis"] = esit
+    equalized = equalize_histogram(gray) / 255.0
+    steps["equalized"] = equalized
 
-    toplam = np.zeros_like(esit)
-    adimlar["olcekler"] = []
-    for sigma, agirlik in zip(sigmalar, agirliklar):
-        bulanik = gauss_bulanik(esit, sigma, tile)
-        adimlar["olcekler"].append((sigma, agirlik, bulanik))
-        toplam += agirlik * bulanik
-    yukseklik = normalize_0_1(toplam)
+    total = np.zeros_like(equalized)
+    steps["scales"] = []
+    for sigma, weight in zip(sigmas, weights):
+        blurred = gaussian_blur(equalized, sigma, tile)
+        steps["scales"].append((sigma, weight, blurred))
+        total += weight * blurred
+    height = normalize_01(total)
 
-    if ters:
-        yukseklik = 1.0 - yukseklik
-    adimlar["height"] = yukseklik
-    return adimlar
+    if invert:
+        height = 1.0 - height
+    steps["height"] = height
+    return steps
 
 
-def normal_vektorleri(yukseklik, siddet=2.0, tile=False):
-    """Bu fonksiyon her piksel için birim yüzey normali (nx, ny, nz) hesaplar.
+def normal_vectors(height, strength=2.0, tile=False):
+    """Compute a unit surface normal (nx, ny, nz) for every pixel.
 
-    Yüzey sağa doğru yükseliyorsa (gx > 0) normal sola eğilir, bu yüzden eksi
-    işaret: n = normalize(-gx * siddet, -gy * siddet, 1). Düz yüzeyde (0, 0, 1).
-    Siddet büyüdükçe eğimler daha dik görünür. Y ekseni yukarı (OpenGL tarzı).
+    If the surface rises to the right (gx > 0) the normal tilts to the left,
+    hence the minus sign: n = normalize(-gx * strength, -gy * strength, 1).
+    A flat surface gives (0, 0, 1). A larger strength makes slopes look
+    steeper. The Y axis points up (OpenGL style).
     """
-    gx, gy = sobel(yukseklik, tile)
-    n = np.stack([-gx * siddet, -gy * siddet, np.ones_like(gx)], axis=-1)
+    gx, gy = sobel(height, tile)
+    n = np.stack([-gx * strength, -gy * strength, np.ones_like(gx)], axis=-1)
     return n / np.linalg.norm(n, axis=-1, keepdims=True)
 
 
-def normal_map(yukseklik, siddet=2.0, y_ters=False, tile=False):
-    """Bu fonksiyon normal vektörlerini 8 bit RGB görsele çevirir.
+def normal_map(height, strength=2.0, flip_y=False, tile=False):
+    """Turn the normal vectors into an 8-bit RGB image.
 
-    Vektörün bileşenleri [-1, 1] aralığındadır; renk ise [0, 255]:
-        renk = (n * 0.5 + 0.5) * 255
-    Düz yüzey (0, 0, 1) -> (128, 128, 255): normal map'lerin tanıdık mavisi.
-    y_ters=True yeşil kanalı çevirir (DirectX / Unreal tarzı).
+    The vector components are in [-1, 1]; a color is in [0, 255]:
+        color = (n * 0.5 + 0.5) * 255
+    A flat surface (0, 0, 1) -> (128, 128, 255): the familiar blue of normal
+    maps. flip_y=True flips the green channel (DirectX / Unreal style).
     """
-    n = normal_vektorleri(yukseklik, siddet, tile)
-    if y_ters:
+    n = normal_vectors(height, strength, tile)
+    if flip_y:
         n[..., 1] = -n[..., 1]
-    renk = (n * 0.5 + 0.5) * 255.0
-    # 0 bileşeni tam 127.5'e düşer; -2e-16 gibi kayan nokta hataları onu 127'ye
-    # itmesin diye önce 6 haneye yuvarlayıp sonra en yakın tam sayıya yuvarlıyoruz.
-    renk = np.floor(np.round(renk, 6) + 0.5)
-    return np.clip(renk, 0, 255).astype(np.uint8)
+    color = (n * 0.5 + 0.5) * 255.0
+    # A zero component lands exactly on 127.5; round to 6 decimals first so that
+    # floating-point noise such as -2e-16 does not push it down to 127.
+    color = np.floor(np.round(color, 6) + 0.5)
+    return np.clip(color, 0, 255).astype(np.uint8)
 
 
-def ambient_occlusion(yukseklik, sigma=8.0, tile=False):
-    """Bu fonksiyon basit bir ambient occlusion (ortam gölgesi) haritası üretir.
+def ambient_occlusion(height, sigma=8.0, tile=False):
+    """Build a simple ambient occlusion map.
 
-    Fikir: Bir piksel çevresinin ortalamasından (geniş bulanık hal) daha
-    alçaksa bir çukurdadır ve ortam ışığının bir kısmını alamaz.
-        fark = bulanik - yukseklik   (pozitif = çukur)
-    Negatif kısımlar (tepeler) 0'a kırpılır, en derin çukur 1 olacak şekilde
-    ölçeklenir. Çıktı: 1 = tamamen açık (beyaz), 0 = en kapalı (siyah).
+    Idea: a pixel that is lower than the average of its surroundings (the wide
+    blur) lies in a pit and misses part of the ambient light.
+        difference = blurred - height   (positive = pit)
+    Negative parts (peaks) are clipped to 0 and the result is scaled so that
+    the deepest pit is 1. Output: 1 = fully open (white), 0 = most occluded
+    (black).
     """
-    fark = np.clip(gauss_bulanik(yukseklik, sigma, tile) - yukseklik, 0, None)
-    en_buyuk = fark.max()
-    if en_buyuk < 1e-12:                    # hiç çukur yok (ör. düz yüzey)
-        return np.ones_like(fark)
-    return 1.0 - fark / en_buyuk
+    difference = np.clip(gaussian_blur(height, sigma, tile) - height, 0, None)
+    largest = difference.max()
+    if largest < 1e-12:                     # no pit at all (e.g. a flat surface)
+        return np.ones_like(difference)
+    return 1.0 - difference / largest
 
 
-def gri_8bit(dizi_0_1):
-    """Bu fonksiyon 0-1 aralığındaki haritayı kaydedilebilir 8 bit griye çevirir."""
-    return np.clip(np.floor(dizi_0_1 * 255.0 + 0.5), 0, 255).astype(np.uint8)
+def to_uint8_gray(array_01):
+    """Convert a map in the 0-1 range to 8-bit gray that can be saved."""
+    return np.clip(np.floor(array_01 * 255.0 + 0.5), 0, 255).astype(np.uint8)

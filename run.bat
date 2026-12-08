@@ -3,24 +3,25 @@ chcp 65001 >nul
 setlocal
 cd /d "%~dp0texture_tool_project"
 set "PYTHONUTF8=1"
-title Oyun Doku Aracı
-rem Bu dosya sekmeli arayüzü açar. Arayüz kapanana kadar bu pencere açık kalır.
+title Game Texture Tool
+rem This file opens the tabbed interface. This window stays open until the
+rem interface is closed.
 
-rem --- Sanal ortam varsa onu, yoksa sistemdeki Python'u kullan
+rem --- Use the virtual environment if it exists, otherwise the system Python
 set "PY=python"
 if exist ".venv\Scripts\python.exe" set "PY=.venv\Scripts\python.exe"
 "%PY%" -c "import numpy, PIL" >nul 2>&1
 if errorlevel 1 (
-    echo Gerekli paketler bulunamadı. Önce install.bat dosyasını çalıştırın.
+    echo The required packages were not found. Run install.bat first.
     echo.
     pause
     exit /b 1
 )
 
-echo Oyun Doku Aracı açılıyor...
+echo Opening the Game Texture Tool...
 "%PY%" -m texture_tool.gui
 if errorlevel 1 (
     echo.
-    echo Arayüz bir hata ile kapandı; ayrıntı yukarıda.
+    echo The interface closed with an error; the details are above.
     pause
 )

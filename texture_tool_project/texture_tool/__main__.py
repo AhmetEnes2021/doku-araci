@@ -1,7 +1,7 @@
-"""Komut satırı arayüzü.
+"""Command-line interface.
 
-Örnek:
-    python -m texture_tool girdi.png --cikti-klasoru output/ --siddet 2.0 --tile --ao
+Example:
+    python -m texture_tool input.png --output-dir output/ --strength 2.0 --tile --ao
 """
 
 import argparse
@@ -12,82 +12,82 @@ import time
 import numpy as np
 from PIL import Image
 
-from .maps import (VARSAYILAN_AGIRLIKLAR, VARSAYILAN_SIGMALAR,
-                        ambient_occlusion, gri_8bit, height_map, normal_map)
+from .maps import (DEFAULT_SIGMAS, DEFAULT_WEIGHTS, ambient_occlusion,
+                   height_map, normal_map, to_uint8_gray)
 
 
-def arguman_ayristirici():
+def build_parser():
     p = argparse.ArgumentParser(
         prog="python -m texture_tool",
-        description="Materyal görselinden height map, normal map ve AO üretir.")
-    p.add_argument("girdi", help="Girdi görseli (png, jpg ...)")
-    p.add_argument("--cikti-klasoru", default="output", help="Çıktıların yazılacağı klasör (varsayılan: output)")
-    p.add_argument("--siddet", type=float, default=2.0, help="Normal map şiddeti (varsayılan: 2.0)")
-    p.add_argument("--ters", action="store_true", help="Yüksekliği tersine çevir (açık renk harç vb.)")
-    p.add_argument("--tile", action="store_true", help="Döşenebilir mod: kenarlarda wrap dolgusu")
-    p.add_argument("--ao", action="store_true", help="Ambient occlusion haritası da üret")
-    p.add_argument("--y-ters", action="store_true", help="Normal map yeşil kanalını çevir (DirectX / Unreal)")
-    p.add_argument("--isik-temizle", action=argparse.BooleanOptionalAction, default=True,
-                   help="Yüksek geçiren filtreyle aydınlatmayı temizle (varsayılan açık; kapatmak için --no-isik-temizle)")
-    p.add_argument("--isik-sigma", type=float, default=None,
-                   help="Aydınlatma temizleme sigması (varsayılan: büyük kenar / 16)")
-    p.add_argument("--sigmalar", type=float, nargs="+", default=list(VARSAYILAN_SIGMALAR),
-                   help="Çok ölçekli detay sigmaları (varsayılan: 1 4 12)")
-    p.add_argument("--agirliklar", type=float, nargs="+", default=list(VARSAYILAN_AGIRLIKLAR),
-                   help="Sigmalara karşılık gelen ağırlıklar (varsayılan: 0.5 0.3 0.2)")
-    p.add_argument("--ao-sigma", type=float, default=8.0, help="AO için bulanıklık sigması (varsayılan: 8)")
-    p.add_argument("--onizle", action="store_true", help="pygame ile ışık önizlemesi aç")
+        description="Generates a height map, a normal map and AO from a material image.")
+    p.add_argument("input", help="Input image (png, jpg ...)")
+    p.add_argument("--output-dir", default="output", help="Folder the outputs are written to (default: output)")
+    p.add_argument("--strength", type=float, default=2.0, help="Normal map strength (default: 2.0)")
+    p.add_argument("--invert", action="store_true", help="Invert the height (light-colored mortar etc.)")
+    p.add_argument("--tile", action="store_true", help="Tileable mode: wrap padding at the edges")
+    p.add_argument("--ao", action="store_true", help="Also generate an ambient occlusion map")
+    p.add_argument("--flip-y", action="store_true", help="Flip the green channel of the normal map (DirectX / Unreal)")
+    p.add_argument("--remove-lighting", action=argparse.BooleanOptionalAction, default=True,
+                   help="Remove the lighting with a high-pass filter (on by default; use --no-remove-lighting to turn it off)")
+    p.add_argument("--lighting-sigma", type=float, default=None,
+                   help="Sigma for lighting removal (default: longer side / 16)")
+    p.add_argument("--sigmas", type=float, nargs="+", default=list(DEFAULT_SIGMAS),
+                   help="Sigmas for multi-scale detail (default: 1 4 12)")
+    p.add_argument("--weights", type=float, nargs="+", default=list(DEFAULT_WEIGHTS),
+                   help="Weights matching the sigmas (default: 0.5 0.3 0.2)")
+    p.add_argument("--ao-sigma", type=float, default=8.0, help="Blur sigma for AO (default: 8)")
+    p.add_argument("--preview", action="store_true", help="Open the pygame light preview")
     return p
 
 
-def haritalari_kaydet(klasor, ad, yukseklik, normal_rgb, ao=None):
-    """Bu fonksiyon haritaları 8 bit PNG olarak kaydeder ve yollarını döndürür.
-    Komut satırı ve arayüz aynı dosya adlarını kullansın diye ortak tutuldu."""
-    os.makedirs(klasor, exist_ok=True)
-    yollar = {
-        "height": os.path.join(klasor, f"{ad}_height.png"),
-        "normal": os.path.join(klasor, f"{ad}_normal.png"),
+def save_maps(folder, name, height, normal_rgb, ao=None):
+    """Save the maps as 8-bit PNG files and return their paths.
+    Shared so that the command line and the interface use the same file names."""
+    os.makedirs(folder, exist_ok=True)
+    paths = {
+        "height": os.path.join(folder, f"{name}_height.png"),
+        "normal": os.path.join(folder, f"{name}_normal.png"),
     }
-    Image.fromarray(gri_8bit(yukseklik)).save(yollar["height"])
-    Image.fromarray(normal_rgb).save(yollar["normal"])
+    Image.fromarray(to_uint8_gray(height)).save(paths["height"])
+    Image.fromarray(normal_rgb).save(paths["normal"])
     if ao is not None:
-        yollar["ao"] = os.path.join(klasor, f"{ad}_ao.png")
-        Image.fromarray(gri_8bit(ao)).save(yollar["ao"])
-    return yollar
+        paths["ao"] = os.path.join(folder, f"{name}_ao.png")
+        Image.fromarray(to_uint8_gray(ao)).save(paths["ao"])
+    return paths
 
 
 def main(argv=None):
-    args = arguman_ayristirici().parse_args(argv)
+    args = build_parser().parse_args(argv)
 
-    if len(args.sigmalar) != len(args.agirliklar):
-        print("Hata: --sigmalar ve --agirliklar aynı sayıda değer almalı.")
+    if len(args.sigmas) != len(args.weights):
+        print("Error: --sigmas and --weights must have the same number of values.")
         return 2
-    if not os.path.isfile(args.girdi):
-        print(f"Hata: girdi dosyası bulunamadı: {args.girdi}")
+    if not os.path.isfile(args.input):
+        print(f"Error: input file not found: {args.input}")
         return 2
 
-    rgb = np.asarray(Image.open(args.girdi).convert("RGB"))
-    ad = os.path.splitext(os.path.basename(args.girdi))[0]
-    print(f"Girdi: {args.girdi}  ({rgb.shape[1]}x{rgb.shape[0]})")
+    rgb = np.asarray(Image.open(args.input).convert("RGB"))
+    name = os.path.splitext(os.path.basename(args.input))[0]
+    print(f"Input: {args.input}  ({rgb.shape[1]}x{rgb.shape[0]})")
 
-    baslangic = time.perf_counter()
-    yukseklik = height_map(rgb, isik_temizle=args.isik_temizle, isik_sigma=args.isik_sigma,
-                           sigmalar=args.sigmalar, agirliklar=args.agirliklar,
-                           ters=args.ters, tile=args.tile)
-    normal = normal_map(yukseklik, args.siddet, args.y_ters, args.tile)
-    ao = ambient_occlusion(yukseklik, args.ao_sigma, args.tile) if args.ao else None
-    yollar = haritalari_kaydet(args.cikti_klasoru, ad, yukseklik, normal, ao)
+    start = time.perf_counter()
+    height = height_map(rgb, remove_lighting=args.remove_lighting, lighting_sigma=args.lighting_sigma,
+                        sigmas=args.sigmas, weights=args.weights,
+                        invert=args.invert, tile=args.tile)
+    normal = normal_map(height, args.strength, args.flip_y, args.tile)
+    ao = ambient_occlusion(height, args.ao_sigma, args.tile) if args.ao else None
+    paths = save_maps(args.output_dir, name, height, normal, ao)
 
-    sure = time.perf_counter() - baslangic
-    for tur, yol in yollar.items():
-        print(f"  {tur:<7}-> {yol}")
-    print(f"Süre: {sure:.2f} sn")
+    elapsed = time.perf_counter() - start
+    for kind, path in paths.items():
+        print(f"  {kind:<7}-> {path}")
+    print(f"Time: {elapsed:.2f} s")
 
-    if args.onizle:
-        from .preview import onizle
-        # Önizleme normal map'i her zaman OpenGL tarzı yorumlar.
-        normal_onizleme = normal_map(yukseklik, args.siddet, False, args.tile) if args.y_ters else normal
-        return onizle(rgb, yukseklik, normal_onizleme)
+    if args.preview:
+        from .preview import run_preview
+        # The preview always interprets the normal map in OpenGL style.
+        preview_normal = normal_map(height, args.strength, False, args.tile) if args.flip_y else normal
+        return run_preview(rgb, height, preview_normal)
     return 0
 
 

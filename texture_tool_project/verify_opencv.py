@@ -1,14 +1,14 @@
-"""Doğrulama: elle yazdığımız işlemleri OpenCV ile karşılaştırır.
+"""Verification: compares the hand-written operations against OpenCV.
 
-OpenCV ana kodda KULLANILMAZ; sadece burada, "bizim sonuç doğru mu?" sorusuna
-bağımsız bir kaynakla cevap vermek için kullanılır. cv2 kurulu değilse dosya
-hata vermez, "atlandı" der.
+OpenCV is NOT used in the main code; it is used only here, to answer "is our
+result correct?" with an independent source. If cv2 is not installed the file
+does not fail, it reports "skipped".
 
-Çalıştırma (texture_tool_project klasöründen):  python verify_opencv.py
-Çıktı: 1) doğruluk tablosu (en büyük fark), 2) hız tablosu (bizim kod vs cv2).
+Run (from the texture_tool_project folder):  python verify_opencv.py
+Output: 1) accuracy table (largest difference), 2) speed table (our code vs cv2).
 
-Kenar dolgusu notu: NumPy'nin 'reflect' modu = OpenCV'nin BORDER_REFLECT_101
-(kenar pikseli tekrarlanmadan yansıtılır), 'wrap' modu = BORDER_WRAP.
+Padding note: NumPy's 'reflect' mode = OpenCV's BORDER_REFLECT_101 (mirrored
+without repeating the edge pixel), 'wrap' mode = BORDER_WRAP.
 """
 
 import sys
@@ -16,8 +16,9 @@ import time
 
 import numpy as np
 
-from texture_tool.operations import (gauss_bulanik, gauss_cekirdek_1d, gri_tonlama,
-                                 histogram_esitle, konvolusyon, sobel)
+from texture_tool.operations import (convolve, equalize_histogram,
+                                     gaussian_blur, gaussian_kernel_1d, sobel,
+                                     to_grayscale)
 
 try:
     import cv2
@@ -27,166 +28,166 @@ except ImportError:
 RNG = np.random.default_rng(0)
 
 
-def _gorsel(boyut=256):
-    return RNG.random((boyut, boyut)) * 255.0
+def _image(size=256):
+    return RNG.random((size, size)) * 255.0
 
 
 # --------------------------------------------------------------------------
-# Karşılaştırmalar: her biri (ad, en_buyuk_fark, tolerans, not) döndürür
+# Comparisons: each returns (name, largest_difference, tolerance, note)
 # --------------------------------------------------------------------------
 
-def karsilastir_gri_tonlama():
+def compare_grayscale():
     rgb = (RNG.random((256, 256, 3)) * 255).astype(np.float32)
-    bizim = gri_tonlama(rgb)
-    # float girdide OpenCV de 0.299R + 0.587G + 0.114B kullanır (float32 hassasiyetinde)
+    ours = to_grayscale(rgb)
+    # for float input OpenCV also uses 0.299R + 0.587G + 0.114B (in float32 precision)
     ocv = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY).astype(np.float64)
-    return "Gri tonlama", np.abs(bizim - ocv).max(), 1e-3, "cvtColor RGB2GRAY (float32)"
+    return "Grayscale", np.abs(ours - ocv).max(), 1e-3, "cvtColor RGB2GRAY (float32)"
 
 
-def karsilastir_konvolusyon():
-    g = _gorsel()
-    en_buyuk = 0.0
-    for cekirdek in (np.ones((3, 3)) / 9, RNG.random((5, 3)), RNG.random((7, 7))):
-        bizim = konvolusyon(g, cekirdek)
-        ocv = cv2.filter2D(g, cv2.CV_64F, cekirdek, borderType=cv2.BORDER_REFLECT_101)
-        en_buyuk = max(en_buyuk, np.abs(bizim - ocv).max())
-    return "Konvolüsyon (reflect)", en_buyuk, 1e-9, "filter2D, 3 farklı çekirdek"
+def compare_convolution():
+    g = _image()
+    largest = 0.0
+    for kernel in (np.ones((3, 3)) / 9, RNG.random((5, 3)), RNG.random((7, 7))):
+        ours = convolve(g, kernel)
+        ocv = cv2.filter2D(g, cv2.CV_64F, kernel, borderType=cv2.BORDER_REFLECT_101)
+        largest = max(largest, np.abs(ours - ocv).max())
+    return "Convolution (reflect)", largest, 1e-9, "filter2D, 3 different kernels"
 
 
-def karsilastir_konvolusyon_wrap():
-    g = _gorsel()
-    cekirdek = RNG.random((5, 5))
-    bizim = konvolusyon(g, cekirdek, tile=True)
-    # filter2D BORDER_WRAP'ı desteklemediği için OpenCV ile önce sarmalı dolgu
-    # yapıp sonra dolgusuz filtreliyoruz (dolgu bölgesi atılır).
-    dolgulu = cv2.copyMakeBorder(g, 2, 2, 2, 2, cv2.BORDER_WRAP)
-    ocv = cv2.filter2D(dolgulu, cv2.CV_64F, cekirdek)[2:-2, 2:-2]
-    return "Konvolüsyon (wrap/tile)", np.abs(bizim - ocv).max(), 1e-9, "copyMakeBorder WRAP + filter2D"
+def compare_convolution_wrap():
+    g = _image()
+    kernel = RNG.random((5, 5))
+    ours = convolve(g, kernel, tile=True)
+    # filter2D does not support BORDER_WRAP, so with OpenCV we wrap-pad first and
+    # then filter without padding (the padded region is discarded).
+    padded = cv2.copyMakeBorder(g, 2, 2, 2, 2, cv2.BORDER_WRAP)
+    ocv = cv2.filter2D(padded, cv2.CV_64F, kernel)[2:-2, 2:-2]
+    return "Convolution (wrap/tile)", np.abs(ours - ocv).max(), 1e-9, "copyMakeBorder WRAP + filter2D"
 
 
-def karsilastir_gauss():
-    g = _gorsel()
-    en_buyuk = 0.0
+def compare_gaussian():
+    g = _image()
+    largest = 0.0
     for sigma in (1.0, 4.0, 12.0):
-        bizim = gauss_bulanik(g, sigma)
-        k = len(gauss_cekirdek_1d(sigma))           # aynı çekirdek boyutu: 2*ceil(3 sigma)+1
+        ours = gaussian_blur(g, sigma)
+        k = len(gaussian_kernel_1d(sigma))          # same kernel size: 2*ceil(3 sigma)+1
         ocv = cv2.GaussianBlur(g, (k, k), sigmaX=sigma, sigmaY=sigma,
                                borderType=cv2.BORDER_REFLECT_101)
-        en_buyuk = max(en_buyuk, np.abs(bizim - ocv).max())
-    return "Gaussian bulanıklık", en_buyuk, 1e-9, "GaussianBlur, sigma 1 / 4 / 12"
+        largest = max(largest, np.abs(ours - ocv).max())
+    return "Gaussian blur", largest, 1e-9, "GaussianBlur, sigma 1 / 4 / 12"
 
 
-def karsilastir_sobel():
-    g = _gorsel()
+def compare_sobel():
+    g = _image()
     gx, gy = sobel(g)
     ocv_x = cv2.Sobel(g, cv2.CV_64F, 1, 0, ksize=3, borderType=cv2.BORDER_REFLECT_101)
     ocv_y = cv2.Sobel(g, cv2.CV_64F, 0, 1, ksize=3, borderType=cv2.BORDER_REFLECT_101)
-    # OpenCV'de y aşağı doğru pozitif; bizde (OpenGL normal map için) yukarı
-    # doğru pozitif. Bu yüzden bizim gy = -OpenCV gy olmalı.
-    fark = max(np.abs(gx - ocv_x).max(), np.abs(gy - (-ocv_y)).max())
-    return "Sobel (gx, gy)", fark, 1e-9, "Sobel ksize=3; bizim gy = -cv2 gy"
+    # In OpenCV y is positive downward; here it is positive upward (for OpenGL
+    # normal maps). So our gy must equal -OpenCV gy.
+    difference = max(np.abs(gx - ocv_x).max(), np.abs(gy - (-ocv_y)).max())
+    return "Sobel (gx, gy)", difference, 1e-9, "Sobel ksize=3; our gy = -cv2 gy"
 
 
-def karsilastir_histogram():
-    # Dar aralıklı (düşük kontrastlı) bir görsel: eşitlemenin işe yaradığı durum
+def compare_histogram():
+    # A narrow-range (low-contrast) image: the case where equalization helps
     g = RNG.normal(120, 15, size=(256, 256)).clip(0, 255).astype(np.uint8)
-    bizim = np.round(histogram_esitle(g))
+    ours = np.round(equalize_histogram(g))
     ocv = cv2.equalizeHist(g).astype(np.float64)
-    # Aynı formül; OpenCV ölçek katsayısını float32 ile tutup yuvarladığı için
-    # en fazla 1 gri seviye fark olabilir.
-    return "Histogram eşitleme", np.abs(bizim - ocv).max(), 1.0, "equalizeHist (uint8, yuvarlama farkı ≤ 1)"
+    # Same formula; OpenCV keeps the scale factor in float32 and rounds, so a
+    # difference of at most 1 gray level is possible.
+    return "Histogram equalization", np.abs(ours - ocv).max(), 1.0, "equalizeHist (uint8, rounding difference <= 1)"
 
 
-KARSILASTIRMALAR = [karsilastir_gri_tonlama, karsilastir_konvolusyon, karsilastir_konvolusyon_wrap,
-                    karsilastir_gauss, karsilastir_sobel, karsilastir_histogram]
+COMPARISONS = [compare_grayscale, compare_convolution, compare_convolution_wrap,
+               compare_gaussian, compare_sobel, compare_histogram]
 
 
 # --------------------------------------------------------------------------
-# Hız ölçümü
+# Speed measurement
 # --------------------------------------------------------------------------
 
-def sure_olc(fonksiyon, tekrar=3):
-    """Fonksiyonu birkaç kez çalıştırıp en kısa süreyi döndürür (ms).
-    En kısa süre, arka plandaki başka işlerin etkisini en aza indirir."""
-    en_iyi = float("inf")
-    for _ in range(tekrar):
+def time_it(function, repeat=3):
+    """Run a function several times and return the shortest time (ms).
+    The shortest time minimizes the effect of other work running in the background."""
+    best = float("inf")
+    for _ in range(repeat):
         t = time.perf_counter()
-        fonksiyon()
-        en_iyi = min(en_iyi, time.perf_counter() - t)
-    return en_iyi * 1000.0
+        function()
+        best = min(best, time.perf_counter() - t)
+    return best * 1000.0
 
 
-def hiz_tablosu(boyutlar=(512, 1024)):
-    satirlar = []
-    for boyut in boyutlar:
-        g = RNG.random((boyut, boyut)) * 255.0
+def speed_table(sizes=(512, 1024)):
+    rows = []
+    for size in sizes:
+        g = RNG.random((size, size)) * 255.0
         g8 = g.astype(np.uint8)
-        isik_sigma = boyut / 16                       # aydınlatma temizlemede kullanılan sigma
-        k4 = len(gauss_cekirdek_1d(4.0))
-        kb = len(gauss_cekirdek_1d(isik_sigma))
-        islemler = [
+        lighting_sigma = size / 16                    # the sigma used for lighting removal
+        k4 = len(gaussian_kernel_1d(4.0))
+        kb = len(gaussian_kernel_1d(lighting_sigma))
+        cases = [
             ("Gaussian sigma=4",
-             lambda: gauss_bulanik(g, 4.0),
+             lambda: gaussian_blur(g, 4.0),
              lambda: cv2.GaussianBlur(g, (k4, k4), 4.0, borderType=cv2.BORDER_REFLECT_101)),
-            (f"Gaussian sigma={isik_sigma:g}",
-             lambda: gauss_bulanik(g, isik_sigma),
-             lambda: cv2.GaussianBlur(g, (kb, kb), isik_sigma, borderType=cv2.BORDER_REFLECT_101)),
+            (f"Gaussian sigma={lighting_sigma:g}",
+             lambda: gaussian_blur(g, lighting_sigma),
+             lambda: cv2.GaussianBlur(g, (kb, kb), lighting_sigma, borderType=cv2.BORDER_REFLECT_101)),
             ("Sobel (gx + gy)",
              lambda: sobel(g),
              lambda: (cv2.Sobel(g, cv2.CV_64F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_64F, 0, 1, ksize=3))),
-            ("Histogram eşitleme",
-             lambda: histogram_esitle(g8),
+            ("Histogram equalization",
+             lambda: equalize_histogram(g8),
              lambda: cv2.equalizeHist(g8)),
         ]
-        for ad, bizim, ocv in islemler:
-            t_bizim, t_ocv = sure_olc(bizim), sure_olc(ocv)
-            satirlar.append((f"{boyut}x{boyut}", ad, t_bizim, t_ocv, t_bizim / max(t_ocv, 1e-6)))
-    return satirlar
+        for name, ours, ocv in cases:
+            t_ours, t_ocv = time_it(ours), time_it(ocv)
+            rows.append((f"{size}x{size}", name, t_ours, t_ocv, t_ours / max(t_ocv, 1e-6)))
+    return rows
 
 
 # --------------------------------------------------------------------------
-# Testler (python test_operations.py gibi, pytest ile de çalışır)
+# Tests (run like python test_operations.py; also work with pytest)
 # --------------------------------------------------------------------------
 
-def _test_uret(karsilastirma):
+def _make_test(comparison):
     def test():
         if cv2 is None:
-            print("    (cv2 kurulu değil, atlandı)")
+            print("    (cv2 is not installed, skipped)")
             return
-        ad, fark, tolerans, _ = karsilastirma()
-        assert fark <= tolerans, f"{ad}: fark {fark} > {tolerans}"
+        name, difference, tolerance, _ = comparison()
+        assert difference <= tolerance, f"{name}: difference {difference} > {tolerance}"
     return test
 
 
-for _k in KARSILASTIRMALAR:
-    globals()["test_opencv_" + _k.__name__.replace("karsilastir_", "")] = _test_uret(_k)
+for _c in COMPARISONS:
+    globals()["test_opencv_" + _c.__name__.replace("compare_", "")] = _make_test(_c)
 
 
 # --------------------------------------------------------------------------
 
 def main():
     if cv2 is None:
-        print("OpenCV (cv2) kurulu değil; doğrulama atlandı. Kurmak için: pip install opencv-python")
+        print("OpenCV (cv2) is not installed; verification skipped. To install: pip install opencv-python")
         return 0
 
-    print(f"OpenCV {cv2.__version__} ile doğrulama (256x256 rastgele görseller)\n")
-    print(f"{'İşlem':<26}{'En büyük fark':>15}{'Tolerans':>11}   Sonuç   Not")
+    print(f"Verification against OpenCV {cv2.__version__} (256x256 random images)\n")
+    print(f"{'Operation':<26}{'Largest diff':>15}{'Tolerance':>11}   Result  Note")
     print("-" * 100)
-    basarisiz = 0
-    for karsilastirma in KARSILASTIRMALAR:
-        ad, fark, tolerans, notu = karsilastirma()
-        tamam = fark <= tolerans
-        basarisiz += not tamam
-        print(f"{ad:<26}{fark:>15.2e}{tolerans:>11.0e}   {'GEÇTİ' if tamam else 'KALDI':<7} {notu}")
+    failed = 0
+    for comparison in COMPARISONS:
+        name, difference, tolerance, note = comparison()
+        ok = difference <= tolerance
+        failed += not ok
+        print(f"{name:<26}{difference:>15.2e}{tolerance:>11.0e}   {'PASS' if ok else 'FAIL':<7} {note}")
 
-    print("\nHız karşılaştırması (en iyi 3 ölçüm, milisaniye)\n")
-    print(f"{'Boyut':<11}{'İşlem':<22}{'Bizim kod':>11}{'OpenCV':>10}{'Oran':>9}")
-    print("-" * 63)
-    for boyut, ad, t_bizim, t_ocv, oran in hiz_tablosu():
-        print(f"{boyut:<11}{ad:<22}{t_bizim:>9.1f} ms{t_ocv:>7.1f} ms{oran:>8.0f}x")
-    print("\nOran = bizim süre / OpenCV süresi. OpenCV C++ ile yazılmış ve SIMD ile")
-    print("optimize edilmiştir; bizim kod okunaklı NumPy'dir. Sonuçlar aynı, hız farklı.")
-    return 1 if basarisiz else 0
+    print("\nSpeed comparison (best of 3 runs, milliseconds)\n")
+    print(f"{'Size':<11}{'Operation':<26}{'Our code':>11}{'OpenCV':>10}{'Ratio':>9}")
+    print("-" * 67)
+    for size, name, t_ours, t_ocv, ratio in speed_table():
+        print(f"{size:<11}{name:<26}{t_ours:>9.1f} ms{t_ocv:>7.1f} ms{ratio:>8.0f}x")
+    print("\nRatio = our time / OpenCV time. OpenCV is written in C++ and optimized with")
+    print("SIMD; our code is readable NumPy. Same results, different speed.")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
