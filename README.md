@@ -45,7 +45,7 @@ Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve S
 
 Komut yazmadan kurmak ve çalıştırmak için depo kökündeki `.bat` dosyalarına çift tıklamak yeterlidir. Önce bilgisayarda [Python 3.9 veya üzeri](https://www.python.org/downloads/) kurulu olmalıdır; Python kurulurken "Add python.exe to PATH" kutusunu işaretleyin.
 
-1. Depoyu indirin: GitHub'da **Code → Download ZIP** ile indirip klasöre çıkarın ya da `git clone https://github.com/AhmetEnes2021/doku-araci.git` komutunu kullanın.
+1. Depoyu indirin: GitHub'da **Code → Download ZIP** ile indirip klasöre çıkarın ya da `git clone https://github.com/AhmetEnes2021/game-texture-tool.git` komutunu kullanın.
 2. **`install.bat`** dosyasına çift tıklayın. Bu işlem bir kez yapılır.
 3. **`run.bat`** dosyasına çift tıklayın; arayüz açılır.
 
@@ -86,8 +86,8 @@ NumPy, Pillow ve pygame-ce `requirements.txt` ile kurulur. Aracı çalıştırma
 Windows'ta `install.bat` bu adımları sizin yerinize yapar. Elle kurmak için:
 
 ```bash
-git clone https://github.com/AhmetEnes2021/doku-araci.git
-cd doku-araci/texture_tool_project
+git clone https://github.com/AhmetEnes2021/game-texture-tool.git
+cd game-texture-tool/texture_tool_project
 pip install -r requirements.txt
 ```
 
@@ -321,7 +321,7 @@ Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir
 ## Proje yapısı
 
 ```
-doku-araci/
+game-texture-tool/
 ├── README.md
 ├── install.bat                    Windows: sanal ortamı kurar, paketleri yükler
 ├── run.bat                        Windows: arayüzü açar
@@ -408,7 +408,7 @@ Every image processing step (grayscale conversion, histogram equalization, convo
 
 To install and run without typing commands, double-click the `.bat` files in the repository root. [Python 3.9 or newer](https://www.python.org/downloads/) must be installed first; tick "Add python.exe to PATH" in the Python installer.
 
-1. Download the repository: on GitHub use **Code → Download ZIP** and extract it, or run `git clone https://github.com/AhmetEnes2021/doku-araci.git`.
+1. Download the repository: on GitHub use **Code → Download ZIP** and extract it, or run `git clone https://github.com/AhmetEnes2021/game-texture-tool.git`.
 2. Double-click **`install.bat`**. This is done once.
 3. Double-click **`run.bat`**; the interface opens.
 
@@ -449,8 +449,8 @@ NumPy, Pillow and pygame-ce are installed from `requirements.txt`. Running the t
 On Windows, `install.bat` does these steps for you. To install by hand:
 
 ```bash
-git clone https://github.com/AhmetEnes2021/doku-araci.git
-cd doku-araci/texture_tool_project
+git clone https://github.com/AhmetEnes2021/game-texture-tool.git
+cd game-texture-tool/texture_tool_project
 pip install -r requirements.txt
 ```
 
@@ -682,7 +682,7 @@ Every function in the code starts with a short comment that says what it does an
 ## Project structure
 
 ```
-doku-araci/
+game-texture-tool/
 ├── README.md
 ├── install.bat                    Windows: creates the virtual environment, installs the packages
 ├── run.bat                        Windows: opens the interface
