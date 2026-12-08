@@ -1,7 +1,7 @@
 """Komut satırı arayüzü.
 
 Örnek:
-    python -m doku_araci girdi.png --cikti-klasoru cikti/ --siddet 2.0 --tile --ao
+    python -m texture_tool girdi.png --cikti-klasoru output/ --siddet 2.0 --tile --ao
 """
 
 import argparse
@@ -12,16 +12,16 @@ import time
 import numpy as np
 from PIL import Image
 
-from .haritalar import (VARSAYILAN_AGIRLIKLAR, VARSAYILAN_SIGMALAR,
+from .maps import (VARSAYILAN_AGIRLIKLAR, VARSAYILAN_SIGMALAR,
                         ambient_occlusion, gri_8bit, height_map, normal_map)
 
 
 def arguman_ayristirici():
     p = argparse.ArgumentParser(
-        prog="python -m doku_araci",
+        prog="python -m texture_tool",
         description="Materyal görselinden height map, normal map ve AO üretir.")
     p.add_argument("girdi", help="Girdi görseli (png, jpg ...)")
-    p.add_argument("--cikti-klasoru", default="cikti", help="Çıktıların yazılacağı klasör (varsayılan: cikti)")
+    p.add_argument("--cikti-klasoru", default="output", help="Çıktıların yazılacağı klasör (varsayılan: output)")
     p.add_argument("--siddet", type=float, default=2.0, help="Normal map şiddeti (varsayılan: 2.0)")
     p.add_argument("--ters", action="store_true", help="Yüksekliği tersine çevir (açık renk harç vb.)")
     p.add_argument("--tile", action="store_true", help="Döşenebilir mod: kenarlarda wrap dolgusu")
@@ -84,7 +84,7 @@ def main(argv=None):
     print(f"Süre: {sure:.2f} sn")
 
     if args.onizle:
-        from .onizleme import onizle
+        from .preview import onizle
         # Önizleme normal map'i her zaman OpenGL tarzı yorumlar.
         normal_onizleme = normal_map(yukseklik, args.siddet, False, args.tile) if args.y_ters else normal
         return onizle(rgb, yukseklik, normal_onizleme)

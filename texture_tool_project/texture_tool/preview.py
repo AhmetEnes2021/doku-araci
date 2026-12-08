@@ -10,7 +10,7 @@ import os
 
 import numpy as np
 
-from .haritalar import ambient_occlusion
+from .maps import ambient_occlusion
 
 ANA_BOYUT = 512        # ana alanın en uzun kenarı (piksel)
 KUCUK_BOYUT = 150      # sağdaki küçük önizlemelerin kenarı

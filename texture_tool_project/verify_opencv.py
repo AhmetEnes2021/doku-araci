@@ -4,7 +4,7 @@ OpenCV ana kodda KULLANILMAZ; sadece burada, "bizim sonuç doğru mu?" sorusuna
 bağımsız bir kaynakla cevap vermek için kullanılır. cv2 kurulu değilse dosya
 hata vermez, "atlandı" der.
 
-Çalıştırma (doku_araci_projesi klasöründen):  python dogrulama_opencv.py
+Çalıştırma (texture_tool_project klasöründen):  python verify_opencv.py
 Çıktı: 1) doğruluk tablosu (en büyük fark), 2) hız tablosu (bizim kod vs cv2).
 
 Kenar dolgusu notu: NumPy'nin 'reflect' modu = OpenCV'nin BORDER_REFLECT_101
@@ -16,7 +16,7 @@ import time
 
 import numpy as np
 
-from doku_araci.islemler import (gauss_bulanik, gauss_cekirdek_1d, gri_tonlama,
+from texture_tool.operations import (gauss_bulanik, gauss_cekirdek_1d, gri_tonlama,
                                  histogram_esitle, konvolusyon, sobel)
 
 try:
@@ -145,7 +145,7 @@ def hiz_tablosu(boyutlar=(512, 1024)):
 
 
 # --------------------------------------------------------------------------
-# Testler (python test_islemler.py gibi, pytest ile de çalışır)
+# Testler (python test_operations.py gibi, pytest ile de çalışır)
 # --------------------------------------------------------------------------
 
 def _test_uret(karsilastirma):
