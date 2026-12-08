@@ -1,2 +1,2 @@
-# .bat dosyaları her zaman Windows satır sonuyla (CRLF) indirilsin
+# .bat files are always checked out with Windows line endings (CRLF)
 *.bat text eol=crlf

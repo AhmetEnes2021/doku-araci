@@ -1,16 +1,24 @@
-"""Sekmeli masaüstü arayüzü: aracın tüm özellikleri tek pencerede.
+"""Tabbed desktop interface: every feature of the tool in one window.
 
-Çalıştırma (texture_tool_project klasöründen):  python -m texture_tool.gui
+Run (from the texture_tool_project folder):  python -m texture_tool.gui
+Optional:  python -m texture_tool.gui --lang en   (or tr; default: system language)
 
-Arayüz tkinter ile yazıldı (Python ile birlikte gelir, ek bağımlılık yok).
-Görüntü işleme burada YAPILMAZ: tüm hesaplar maps.py / operations.py /
-preview.py'deki aynı fonksiyonlarla yapılır, arayüz sadece sonuçları gösterir.
-Uzun süren işler (harita üretme, testler, doğrulama) arka plan iş parçacığında
-çalışır ki pencere donmasın; sonuçlar bir kuyruk üzerinden ana döngüye aktarılır.
+The interface is written with tkinter (it ships with Python, no extra
+dependency). NO image processing is done here: all computation is done by the
+same functions in maps.py / operations.py / preview.py, the interface only
+shows the results. Long jobs (generating maps, tests, verification) run in a
+background thread so the window does not freeze; results are handed to the
+main loop through a queue.
+
+The interface language (English / Turkish) can be changed while the program is
+running. All visible texts come from i18n.py; when the language changes the
+tabs are rebuilt and the current image, results and settings are kept.
 """
 
+import argparse
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -21,700 +29,793 @@ from tkinter import filedialog, messagebox, ttk
 import numpy as np
 from PIL import Image, ImageTk
 
-from .__main__ import haritalari_kaydet
-from .maps import (ambient_occlusion, height_map_adimlari, normal_map,
-                        varsayilan_isik_sigma)
+from .__main__ import save_maps
+from .i18n import LANGUAGES, system_language, translate, translate_data
+from .maps import (ambient_occlusion, default_lighting_sigma, height_map_steps,
+                   normal_map)
 from .operations import histogram, sobel
-from .preview import aydinlat, isik_yonu, karsilastirma, onizleme_verisi
+from .preview import build_preview_data, compare, light_direction, shade
 
-PROJE_KLASORU = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ORNEK_DOKU = os.path.join(PROJE_KLASORU, "examples", "stone.png")
-KART_BOYUTU = 215          # İşlem Adımları sekmesindeki görsellerin kenarı
-HARITA_BOYUTU = 330        # Haritalar sekmesindeki görsellerin kenarı
-BOSLUK = 12
-
-
-# --------------------------------------------------------------------------
-# Küçük yardımcılar (dizi -> ekranda gösterilebilir görsel)
-# --------------------------------------------------------------------------
-
-def pil_gorsel(dizi):
-    """NumPy dizisini Pillow görseline çevirir: 0-1 float -> gri, uint8 -> olduğu gibi."""
-    dizi = np.asarray(dizi)
-    if dizi.dtype != np.uint8:
-        dizi = (np.clip(dizi, 0, 1) * 255).astype(np.uint8)
-    return Image.fromarray(dizi)
-
-
-def sigdir(gorsel, en, boy):
-    """Görseli en-boy oranını koruyarak verilen kutuya sığdırır (sadece gösterim için)."""
-    olcek = min(en / gorsel.width, boy / gorsel.height)
-    yeni = (max(1, round(gorsel.width * olcek)), max(1, round(gorsel.height * olcek)))
-    yontem = Image.LANCZOS if olcek < 1 else Image.NEAREST
-    return gorsel.resize(yeni, yontem)
-
-
-def gradyan_gorsel(g):
-    """Sobel çıktısını gösterilebilir yapar: 0 -> orta gri, + açık, - koyu."""
-    en_buyuk = max(np.abs(g).max(), 1e-12)
-    return 0.5 + g / (2 * en_buyuk)
-
-
-def etikete_koy(etiket, gorsel):
-    """Görseli bir Label'da gösterir. PhotoImage'a referans tutulmazsa Python onu
-    silip görsel kaybolur; bu yüzden etiketin üstüne saklıyoruz."""
-    foto = ImageTk.PhotoImage(gorsel)
-    etiket.configure(image=foto, text="")
-    etiket.foto = foto
-
-
-def kaydirilabilir_cerceve(ust):
-    """Dikey kaydırma çubuğu olan bir çerçeve döndürür: (dış çerçeve, iç çerçeve, tuval)."""
-    dis = ttk.Frame(ust)
-    tuval = tk.Canvas(dis, highlightthickness=0)
-    cubuk = ttk.Scrollbar(dis, orient="vertical", command=tuval.yview)
-    ic = ttk.Frame(tuval)
-    ic.bind("<Configure>", lambda _e: tuval.configure(scrollregion=tuval.bbox("all")))
-    tuval.create_window((0, 0), window=ic, anchor="nw")
-    tuval.configure(yscrollcommand=cubuk.set)
-    tuval.pack(side="left", fill="both", expand=True)
-    cubuk.pack(side="right", fill="y")
-    return dis, ic, tuval
+PROJECT_FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SAMPLE_TEXTURE = os.path.join(PROJECT_FOLDER, "examples", "stone.png")
+CARD_SIZE = 215            # side of the images in the Pipeline Steps tab
+MAP_SIZE = 330             # side of the images in the Maps tab
+MARGIN = 12
+PREVIEW_TAB = 2            # index of the Light Preview tab
+STEPS_TAB = 1              # index of the Pipeline Steps tab
+TEST_SUMMARY = re.compile(r"(\d+)/(\d+) tests passed")
 
 
 # --------------------------------------------------------------------------
-# Uygulama
+# Small helpers (array -> image that can be shown on screen)
 # --------------------------------------------------------------------------
 
-class Uygulama:
-    def __init__(self, kok):
-        self.kok = kok
-        kok.title("Oyun Doku Aracı")
-        # Pencere ekrandan büyük olmasın (küçük dizüstü ekranları için)
-        en = min(1340, kok.winfo_screenwidth() - 40)
-        boy = min(880, kok.winfo_screenheight() - 80)
-        kok.geometry(f"{en}x{boy}+10+10")
-        kok.minsize(1100, 720)
+def pil_image(array):
+    """Convert a NumPy array to a Pillow image: 0-1 float -> gray, uint8 -> as it is."""
+    array = np.asarray(array)
+    if array.dtype != np.uint8:
+        array = (np.clip(array, 0, 1) * 255).astype(np.uint8)
+    return Image.fromarray(array)
 
-        self.kuyruk = queue.Queue()
-        self.girdi_yolu = None
+
+def fit(image, width, height):
+    """Fit an image into a box while keeping its aspect ratio (for display only)."""
+    scale = min(width / image.width, height / image.height)
+    new_size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+    method = Image.LANCZOS if scale < 1 else Image.NEAREST
+    return image.resize(new_size, method)
+
+
+def gradient_image(g):
+    """Make Sobel output displayable: 0 -> middle gray, + light, - dark."""
+    largest = max(np.abs(g).max(), 1e-12)
+    return 0.5 + g / (2 * largest)
+
+
+def show_on_label(label, image):
+    """Show an image in a Label. If no reference to the PhotoImage is kept,
+    Python deletes it and the image disappears; so we store it on the label."""
+    photo = ImageTk.PhotoImage(image)
+    label.configure(image=photo, text="")
+    label.photo = photo
+
+
+def scrollable_frame(parent):
+    """Return a frame with a vertical scrollbar: (outer frame, inner frame, canvas)."""
+    outer = ttk.Frame(parent)
+    canvas = tk.Canvas(outer, highlightthickness=0)
+    bar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+    inner = ttk.Frame(canvas)
+    inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+    canvas.create_window((0, 0), window=inner, anchor="nw")
+    canvas.configure(yscrollcommand=bar.set)
+    canvas.pack(side="left", fill="both", expand=True)
+    bar.pack(side="right", fill="y")
+    return outer, inner, canvas
+
+
+# --------------------------------------------------------------------------
+# Application
+# --------------------------------------------------------------------------
+
+class App:
+    def __init__(self, root, language=None):
+        self.root = root
+        self.language = language if language in LANGUAGES else system_language()
+        # The window must not be larger than the screen (for small laptop screens)
+        width = min(1340, root.winfo_screenwidth() - 40)
+        height = min(880, root.winfo_screenheight() - 80)
+        root.geometry(f"{width}x{height}+10+10")
+        root.minsize(1100, 720)
+
+        self.queue = queue.Queue()
+        self.input_path = None
         self.rgb = None
-        self.sonuc = None            # son üretilen haritalar (sözlük)
-        self.onizleme = None         # ışık önizlemesi için hazır diziler
-        self.fare = (0, 0)
-        self.cizim_bekliyor = False
+        self.result = None           # the most recently generated maps (dict)
+        self.preview = None          # arrays prepared for the light preview
+        self.mouse = (0, 0)
+        self.draw_pending = False
+        self.busy = set()            # names of the background jobs that are running
+        self.test_lines = []         # output of the last test run
+        self.accuracy_rows = []      # results of the last OpenCV verification
+        self.speed_rows = []
+        self.notebook = None
 
-        stil = ttk.Style()
-        stil.configure("Baslik.TLabel", font=("Segoe UI", 10, "bold"))
-        stil.configure("Buyuk.TButton", font=("Segoe UI", 10, "bold"))
+        style = ttk.Style()
+        style.configure("Heading.TLabel", font=("Segoe UI", 10, "bold"))
+        style.configure("Big.TButton", font=("Segoe UI", 10, "bold"))
 
-        self.defter = ttk.Notebook(kok)
-        self.defter.pack(fill="both", expand=True, padx=6, pady=6)
-        self._haritalar_sekmesi()
-        self._adimlar_sekmesi()
-        self._onizleme_sekmesi()
-        self._doseme_sekmesi()
-        self._testler_sekmesi()
-        self._dogrulama_sekmesi()
-        self._unity_sekmesi()
+        # Settings live in tk variables that are created once, so they survive
+        # a language change (the widgets are rebuilt, the variables are not).
+        self.strength = tk.DoubleVar(value=2.0)
+        self.invert = tk.BooleanVar(value=False)
+        self.tile = tk.BooleanVar(value=False)
+        self.flip_y = tk.BooleanVar(value=False)
+        self.remove_lighting = tk.BooleanVar(value=True)
+        self.lighting_sigma = tk.StringVar(value="")
+        self.sigmas = tk.StringVar(value="1 4 12")
+        self.weights = tk.StringVar(value="0.5 0.3 0.2")
+        self.ao_sigma = tk.DoubleVar(value=8.0)
+        self.save_ao = tk.BooleanVar(value=True)
+        self.mode = tk.IntVar(value=4)
+        self.tiling_map = tk.StringVar(value="normal")
+        self.tiling_repeat = tk.IntVar(value=3)
+        self.light_text = tk.StringVar(value="")
 
-        self.durum = tk.StringVar(value="Hazır.")
-        ttk.Label(kok, textvariable=self.durum, anchor="w", relief="sunken").pack(fill="x", side="bottom")
+        # Texts that change while the program runs (status bar, summaries).
+        # We remember which message each one shows, so it can be shown again
+        # in the other language after a language change.
+        self.texts = {name: tk.StringVar() for name in
+                      ("status", "input", "time", "tests", "verify", "tiling")}
+        self.messages = {}
+        self.set_text("status", "status_ready")
+        self.set_text("input", "no_image")
+        self.set_text("time", None)
+        self.set_text("tests", "tests_intro")
+        self.set_text("verify", "verify_intro")
+        self.set_text("tiling", None)
 
-        kok.bind("<Key>", self._tus)
-        kok.bind_all("<MouseWheel>", self._tekerlek)
-        kok.after(50, self._kuyrugu_isle)
-        if os.path.isfile(ORNEK_DOKU):
-            self.girdi_yukle(ORNEK_DOKU)
-            self.uret()
+        top = ttk.Frame(root)
+        top.pack(fill="x", padx=6, pady=(6, 0))
+        self.language_box = ttk.Combobox(top, state="readonly", width=10,
+                                         values=list(LANGUAGES.values()))
+        self.language_box.set(LANGUAGES[self.language])
+        self.language_box.pack(side="right")
+        self.language_box.bind("<<ComboboxSelected>>", self._language_selected)
+        self.language_label = ttk.Label(top)
+        self.language_label.pack(side="right", padx=(0, 6))
 
-    # ---------------------------------------------------------- arka plan işleri
+        ttk.Label(root, textvariable=self.texts["status"], anchor="w",
+                  relief="sunken").pack(fill="x", side="bottom")
+        self.body = ttk.Frame(root)
+        self.body.pack(fill="both", expand=True, padx=6, pady=6)
+        self.build_tabs()
 
-    def arka_planda(self, is_fonksiyonu, bitince):
-        """is_fonksiyonu'nu ayrı iş parçacığında çalıştırır; bitince sonucu kuyruğa
-        koyar. tkinter pencereleri sadece ana iş parçacığından değiştirilebildiği
-        için 'bitince' her zaman ana döngüde (_kuyrugu_isle içinde) çağrılır."""
-        def calistir():
+        root.bind("<Key>", self._on_key)
+        root.bind_all("<MouseWheel>", self._on_wheel)
+        root.after(50, self._process_queue)
+        if os.path.isfile(SAMPLE_TEXTURE):
+            self.load_input(SAMPLE_TEXTURE)
+            self.generate()
+
+    # ------------------------------------------------------------------ language
+
+    def t(self, key, **values):
+        """Interface text for a key in the current language."""
+        return translate(self.language, key, **values)
+
+    def set_text(self, name, key, /, **values):
+        """Show a message in one of the changing texts and remember it. `values`
+        may contain functions; they are called when the text is produced, for
+        parts that must be translated too. (The "/" makes name and key
+        positional-only, so a value may itself be called "name".)"""
+        self.messages[name] = (key, values)
+        self._show_text(name)
+
+    def _show_text(self, name):
+        key, values = self.messages[name]
+        if key is None:
+            self.texts[name].set("")
+            return
+        resolved = {k: v() if callable(v) else v for k, v in values.items()}
+        self.texts[name].set(self.t(key, **resolved))
+
+    def _language_selected(self, _event=None):
+        chosen = self.language_box.get()
+        language = next(code for code, name in LANGUAGES.items() if name == chosen)
+        self.language_box.selection_clear()
+        if language != self.language:
+            self.language = language
+            self.build_tabs()
+
+    def build_tabs(self):
+        """Build (or rebuild, after a language change) all tabs in the current
+        language and put the existing image, results and outputs back."""
+        selected = self.notebook.index("current") if self.notebook is not None else 0
+        if self.notebook is not None:
+            self.notebook.destroy()
+        self.root.title(self.t("title"))
+        self.language_label.configure(text=self.t("language_label"))
+
+        self.notebook = ttk.Notebook(self.body)
+        self.notebook.pack(fill="both", expand=True)
+        self._maps_tab()
+        self._steps_tab()
+        self._preview_tab()
+        self._tiling_tab()
+        self._tests_tab()
+        self._verify_tab()
+        self._unity_tab()
+        self.notebook.select(selected)
+
+        for name in self.texts:
+            self._show_text(name)
+        if self.rgb is not None:
+            self._show_input()
+        if self.result is not None:
+            self._show_result()
+        else:
+            self.draw_preview()
+        for line in self.test_lines:
+            self._insert_test_line(line)
+        self._fill_accuracy_table()
+        self._fill_speed_table()
+        self._update_buttons()
+
+    def _update_buttons(self):
+        """A button is disabled while its own job is running."""
+        for button, job in ((self.generate_button, "generate"), (self.test_button, "tests"),
+                            (self.verify_button, "verify")):
+            button.configure(state="disabled" if job in self.busy else "normal")
+
+    # ----------------------------------------------------------- background jobs
+
+    def in_background(self, job, work, when_done):
+        """Run `work` in a separate thread; when it finishes, put the result in
+        the queue. tkinter windows can only be changed from the main thread, so
+        `when_done` is always called in the main loop (inside _process_queue)."""
+        self.busy.add(job)
+        self._update_buttons()
+
+        def run():
             try:
-                self.kuyruk.put((bitince, is_fonksiyonu()))
-            except Exception as hata:               # noqa: BLE001
-                self.kuyruk.put((self._hata_goster, hata))
-        threading.Thread(target=calistir, daemon=True).start()
+                self.queue.put((job, when_done, work()))
+            except Exception as error:               # noqa: BLE001
+                self.queue.put((job, self._show_error, error))
+        threading.Thread(target=run, daemon=True).start()
 
-    def _kuyrugu_isle(self):
+    def _process_queue(self):
         try:
             while True:
-                fonksiyon, deger = self.kuyruk.get_nowait()
-                fonksiyon(deger)
+                job, function, value = self.queue.get_nowait()
+                if job is not None:                  # None = progress message, job still running
+                    self.busy.discard(job)
+                    self._update_buttons()
+                function(value)
         except queue.Empty:
             pass
-        self.kok.after(50, self._kuyrugu_isle)
+        self.root.after(50, self._process_queue)
 
-    def _hata_goster(self, hata):
-        self.uret_dugmesi.configure(state="normal")
-        self.durum.set(f"Hata: {hata}")
-        messagebox.showerror("Hata", str(hata))
+    def _show_error(self, error):
+        self.set_text("status", "status_error", error=str(error))
+        messagebox.showerror(self.t("error_title"), str(error))
 
-    def _tus(self, olay):
-        """Işık Önizleme sekmesindeyken 1-4 tuşları modu değiştirir."""
-        if self.defter.index("current") == 2 and olay.char and olay.char in "1234":
-            self.mod.set(int(olay.char))
-            self.onizleme_ciz()
+    def _on_key(self, event):
+        """In the Light Preview tab the keys 1-4 change the mode."""
+        if (self.notebook.index("current") == PREVIEW_TAB and event.char
+                and event.char in "1234"):
+            self.mode.set(int(event.char))
+            self.draw_preview()
 
-    def _tekerlek(self, olay):
-        if self.defter.index("current") == 1:       # sadece İşlem Adımları kayar
-            self.adim_tuvali.yview_scroll(int(-olay.delta / 120), "units")
+    def _on_wheel(self, event):
+        if self.notebook.index("current") == STEPS_TAB:      # only Pipeline Steps scrolls
+            self.steps_canvas.yview_scroll(int(-event.delta / 120), "units")
 
-    # ================================================================ 1. Haritalar
+    def _add_tab(self, key, padding=MARGIN):
+        tab = ttk.Frame(self.notebook, padding=padding)
+        self.notebook.add(tab, text=f"  {self.t(key)}  ")
+        return tab
 
-    def _haritalar_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=BOSLUK)
-        self.defter.add(sekme, text="  1. Haritalar  ")
+    # ==================================================================== 1. Maps
 
-        sol = ttk.Frame(sekme)
-        sol.pack(side="left", fill="y", padx=(0, BOSLUK))
+    def _maps_tab(self):
+        tab = self._add_tab("tab_maps")
 
-        ttk.Label(sol, text="Girdi görseli", style="Baslik.TLabel").pack(anchor="w")
-        dugmeler = ttk.Frame(sol)
-        dugmeler.pack(fill="x", pady=4)
-        ttk.Button(dugmeler, text="Görsel seç…", command=self.gorsel_sec).pack(side="left")
-        ttk.Button(dugmeler, text="Örnek taş dokusu",
-                   command=lambda: self.girdi_yukle(ORNEK_DOKU)).pack(side="left", padx=4)
-        self.girdi_yazisi = tk.StringVar(value="(görsel yok)")
-        ttk.Label(sol, textvariable=self.girdi_yazisi, wraplength=280, foreground="#555").pack(anchor="w")
+        left = ttk.Frame(tab)
+        left.pack(side="left", fill="y", padx=(0, MARGIN))
 
-        p = ttk.LabelFrame(sol, text="Parametreler", padding=8)
+        ttk.Label(left, text=self.t("input_image"), style="Heading.TLabel").pack(anchor="w")
+        buttons = ttk.Frame(left)
+        buttons.pack(fill="x", pady=4)
+        ttk.Button(buttons, text=self.t("choose_image"), command=self.choose_image).pack(side="left")
+        ttk.Button(buttons, text=self.t("sample_stone"),
+                   command=lambda: self.load_input(SAMPLE_TEXTURE)).pack(side="left", padx=4)
+        ttk.Label(left, textvariable=self.texts["input"], wraplength=280,
+                  foreground="#555").pack(anchor="w")
+
+        p = ttk.LabelFrame(left, text=self.t("parameters"), padding=8)
         p.pack(fill="x", pady=10)
-        self.siddet = tk.DoubleVar(value=2.0)
-        self.ters = tk.BooleanVar(value=False)
-        self.tile = tk.BooleanVar(value=False)
-        self.y_ters = tk.BooleanVar(value=False)
-        self.isik_temizle = tk.BooleanVar(value=True)
-        self.isik_sigma = tk.StringVar(value="")
-        self.sigmalar = tk.StringVar(value="1 4 12")
-        self.agirliklar = tk.StringVar(value="0.5 0.3 0.2")
-        self.ao_sigma = tk.DoubleVar(value=8.0)
-        self.ao_kaydet = tk.BooleanVar(value=True)
-
-        satirlar = [
-            ("Normal şiddeti", ttk.Spinbox(p, from_=0.1, to=20, increment=0.5, width=8,
-                                           textvariable=self.siddet)),
-            ("Işık temizleme σ\n(boş = otomatik)", ttk.Entry(p, width=10, textvariable=self.isik_sigma)),
-            ("Ölçek sigmaları", ttk.Entry(p, width=14, textvariable=self.sigmalar)),
-            ("Ölçek ağırlıkları", ttk.Entry(p, width=14, textvariable=self.agirliklar)),
-            ("AO sigması", ttk.Spinbox(p, from_=1, to=64, increment=1, width=8,
-                                       textvariable=self.ao_sigma)),
+        rows = [
+            ("normal_strength", ttk.Spinbox(p, from_=0.1, to=20, increment=0.5, width=8,
+                                            textvariable=self.strength)),
+            ("lighting_sigma", ttk.Entry(p, width=10, textvariable=self.lighting_sigma)),
+            ("scale_sigmas", ttk.Entry(p, width=14, textvariable=self.sigmas)),
+            ("scale_weights", ttk.Entry(p, width=14, textvariable=self.weights)),
+            ("ao_sigma", ttk.Spinbox(p, from_=1, to=64, increment=1, width=8,
+                                     textvariable=self.ao_sigma)),
         ]
-        for i, (yazi, kutu) in enumerate(satirlar):
-            ttk.Label(p, text=yazi).grid(row=i, column=0, sticky="w", pady=3)
-            kutu.grid(row=i, column=1, sticky="w", padx=6)
-        secenekler = [
-            (self.isik_temizle, "Aydınlatmayı temizle"),
-            (self.tile, "Döşenebilir (tile, wrap dolgu)"),
-            (self.ters, "Yüksekliği ters çevir"),
-            (self.y_ters, "Y ters (DirectX / Unreal)"),
-            (self.ao_kaydet, "AO haritasını da kaydet"),
+        for i, (key, box) in enumerate(rows):
+            ttk.Label(p, text=self.t(key)).grid(row=i, column=0, sticky="w", pady=3)
+            box.grid(row=i, column=1, sticky="w", padx=6)
+        options = [
+            (self.remove_lighting, "opt_remove_lighting"),
+            (self.tile, "opt_tile"),
+            (self.invert, "opt_invert"),
+            (self.flip_y, "opt_flip_y"),
+            (self.save_ao, "opt_save_ao"),
         ]
-        for j, (degisken, yazi) in enumerate(secenekler, start=len(satirlar)):
-            ttk.Checkbutton(p, text=yazi, variable=degisken).grid(row=j, column=0, columnspan=2,
-                                                                  sticky="w", pady=1)
+        for j, (variable, key) in enumerate(options, start=len(rows)):
+            ttk.Checkbutton(p, text=self.t(key), variable=variable).grid(
+                row=j, column=0, columnspan=2, sticky="w", pady=1)
 
-        self.uret_dugmesi = ttk.Button(sol, text="Haritaları üret", style="Buyuk.TButton",
-                                       command=self.uret)
-        self.uret_dugmesi.pack(fill="x", ipady=4)
-        ttk.Button(sol, text="Klasöre kaydet…", command=self.kaydet).pack(fill="x", pady=6)
-        self.sure_yazisi = tk.StringVar(value="")
-        ttk.Label(sol, textvariable=self.sure_yazisi, foreground="#555", wraplength=280).pack(anchor="w")
-        ttk.Label(sol, wraplength=280, foreground="#555", text=(
-            "Unity / Godot için Y ters kapalı kalmalı. Ayrıntılar "
-            "'Unity'de Kullanım' sekmesinde.")).pack(anchor="w", pady=(12, 0))
+        self.generate_button = ttk.Button(left, text=self.t("generate"), style="Big.TButton",
+                                          command=self.generate)
+        self.generate_button.pack(fill="x", ipady=4)
+        ttk.Button(left, text=self.t("save_to_folder"), command=self.save).pack(fill="x", pady=6)
+        ttk.Label(left, textvariable=self.texts["time"], foreground="#555",
+                  wraplength=280).pack(anchor="w")
+        ttk.Label(left, wraplength=280, foreground="#555",
+                  text=self.t("unity_hint")).pack(anchor="w", pady=(12, 0))
 
-        sag = ttk.Frame(sekme)
-        sag.pack(side="left", fill="both", expand=True)
-        self.harita_etiketleri = {}
-        for i, (anahtar, baslik) in enumerate([("orijinal", "Orijinal"), ("height", "Height map"),
-                                               ("normal", "Normal map"), ("ao", "Ambient occlusion")]):
-            kutu = ttk.Frame(sag)
-            kutu.grid(row=i // 2, column=i % 2, padx=8, pady=4, sticky="n")
-            ttk.Label(kutu, text=baslik, style="Baslik.TLabel").pack(anchor="w")
-            etiket = ttk.Label(kutu, text="—", width=40, anchor="center")
-            etiket.pack()
-            self.harita_etiketleri[anahtar] = etiket
+        right = ttk.Frame(tab)
+        right.pack(side="left", fill="both", expand=True)
+        self.map_labels = {}
+        for i, name in enumerate(("original", "height", "normal", "ao")):
+            box = ttk.Frame(right)
+            box.grid(row=i // 2, column=i % 2, padx=8, pady=4, sticky="n")
+            ttk.Label(box, text=self.t("map_" + name), style="Heading.TLabel").pack(anchor="w")
+            label = ttk.Label(box, text="—", width=40, anchor="center")
+            label.pack()
+            self.map_labels[name] = label
 
-    def gorsel_sec(self):
-        yol = filedialog.askopenfilename(
-            title="Materyal görseli seç", initialdir=os.path.join(PROJE_KLASORU, "examples"),
-            filetypes=[("Görseller", "*.png *.jpg *.jpeg *.bmp *.tga *.tif *.tiff"), ("Tümü", "*.*")])
-        if yol:
-            self.girdi_yukle(yol)
-            self.uret()
+    def choose_image(self):
+        path = filedialog.askopenfilename(
+            title=self.t("dlg_choose_image"), initialdir=os.path.join(PROJECT_FOLDER, "examples"),
+            filetypes=[(self.t("filetype_images"), "*.png *.jpg *.jpeg *.bmp *.tga *.tif *.tiff"),
+                       (self.t("filetype_all"), "*.*")])
+        if path:
+            self.load_input(path)
+            self.generate()
 
-    def girdi_yukle(self, yol):
+    def load_input(self, path):
         try:
-            self.rgb = np.asarray(Image.open(yol).convert("RGB"))
-        except OSError as hata:
-            messagebox.showerror("Görsel açılamadı", str(hata))
+            self.rgb = np.asarray(Image.open(path).convert("RGB"))
+        except OSError as error:
+            messagebox.showerror(self.t("err_open_image"), str(error))
             return
-        self.girdi_yolu = yol
+        self.input_path = path
         h, w = self.rgb.shape[:2]
-        self.girdi_yazisi.set(f"{os.path.basename(yol)}  ({w}x{h})")
-        etikete_koy(self.harita_etiketleri["orijinal"],
-                    sigdir(Image.fromarray(self.rgb), HARITA_BOYUTU, HARITA_BOYUTU))
+        self.set_text("input", "input_info", name=os.path.basename(path), w=w, h=h)
+        self._show_input()
 
-    def _parametreler(self):
-        """Arayüzdeki değerleri okuyup doğrular; hatalıysa ValueError fırlatır."""
+    def _show_input(self):
+        show_on_label(self.map_labels["original"],
+                      fit(Image.fromarray(self.rgb), MAP_SIZE, MAP_SIZE))
+
+    def _parameters(self):
+        """Read and validate the values in the interface; raise ValueError if invalid."""
         try:
-            sigmalar = [float(s) for s in self.sigmalar.get().replace(",", " ").split()]
-            agirliklar = [float(s) for s in self.agirliklar.get().replace(",", " ").split()]
-            isik_sigma = float(self.isik_sigma.get()) if self.isik_sigma.get().strip() else None
-            siddet, ao_sigma = float(self.siddet.get()), float(self.ao_sigma.get())
+            sigmas = [float(s) for s in self.sigmas.get().replace(",", " ").split()]
+            weights = [float(s) for s in self.weights.get().replace(",", " ").split()]
+            lighting_sigma = (float(self.lighting_sigma.get())
+                              if self.lighting_sigma.get().strip() else None)
+            strength, ao_sigma = float(self.strength.get()), float(self.ao_sigma.get())
         except (ValueError, tk.TclError):
-            raise ValueError("Sayısal alanlarda geçersiz değer var.") from None
-        if not sigmalar or len(sigmalar) != len(agirliklar):
-            raise ValueError("Ölçek sigmaları ve ağırlıkları aynı sayıda olmalı.")
-        return dict(siddet=siddet, ters=self.ters.get(), tile=self.tile.get(),
-                    y_ters=self.y_ters.get(), isik_temizle=self.isik_temizle.get(),
-                    isik_sigma=isik_sigma, sigmalar=sigmalar, agirliklar=agirliklar,
+            raise ValueError(self.t("err_numeric")) from None
+        if not sigmas or len(sigmas) != len(weights):
+            raise ValueError(self.t("err_scale_count"))
+        return dict(strength=strength, invert=self.invert.get(), tile=self.tile.get(),
+                    flip_y=self.flip_y.get(), remove_lighting=self.remove_lighting.get(),
+                    lighting_sigma=lighting_sigma, sigmas=sigmas, weights=weights,
                     ao_sigma=ao_sigma)
 
-    def uret(self):
+    def generate(self):
         if self.rgb is None:
-            messagebox.showinfo("Görsel yok", "Önce bir görsel seçin.")
+            messagebox.showinfo(self.t("no_image_title"), self.t("no_image_msg"))
+            return
+        if "generate" in self.busy:
             return
         try:
-            p = self._parametreler()
-        except ValueError as hata:
-            messagebox.showerror("Parametre hatası", str(hata))
+            p = self._parameters()
+        except ValueError as error:
+            messagebox.showerror(self.t("param_error_title"), str(error))
             return
         rgb = self.rgb
-        self.uret_dugmesi.configure(state="disabled")
-        self.durum.set("Haritalar hesaplanıyor…")
+        self.set_text("status", "status_computing")
 
-        def hesapla():
+        def compute():
             t = time.perf_counter()
-            adimlar = height_map_adimlari(rgb, p["isik_temizle"], p["isik_sigma"],
-                                          p["sigmalar"], p["agirliklar"], p["ters"], p["tile"])
-            h = adimlar["height"]
-            normal = normal_map(h, p["siddet"], p["y_ters"], p["tile"])
+            steps = height_map_steps(rgb, p["remove_lighting"], p["lighting_sigma"],
+                                     p["sigmas"], p["weights"], p["invert"], p["tile"])
+            h = steps["height"]
+            normal = normal_map(h, p["strength"], p["flip_y"], p["tile"])
             ao = ambient_occlusion(h, p["ao_sigma"], p["tile"])
-            sure = time.perf_counter() - t
+            seconds = time.perf_counter() - t
             gx, gy = sobel(h, p["tile"])
-            # Önizleme normal map'i her zaman OpenGL tarzı yorumlar.
-            normal_gl = normal_map(h, p["siddet"], False, p["tile"]) if p["y_ters"] else normal
-            return dict(p=p, adimlar=adimlar, normal=normal, normal_gl=normal_gl, ao=ao,
-                        gx=gx, gy=gy, sure=sure, rgb=rgb,
-                        onizleme=onizleme_verisi(rgb, h, normal_gl))
-        self.arka_planda(hesapla, self._uretim_bitti)
+            # The preview always interprets the normal map in the OpenGL style.
+            normal_gl = normal_map(h, p["strength"], False, p["tile"]) if p["flip_y"] else normal
+            return dict(p=p, steps=steps, normal=normal, ao=ao, gx=gx, gy=gy, seconds=seconds,
+                        rgb=rgb, preview=build_preview_data(rgb, h, normal_gl))
+        self.in_background("generate", compute, self._generation_done)
 
-    def _uretim_bitti(self, sonuc):
-        self.sonuc = sonuc
-        self.onizleme = sonuc["onizleme"]
-        self.uret_dugmesi.configure(state="normal")
-        h, w = sonuc["rgb"].shape[:2]
-        self.sure_yazisi.set(f"{w}x{h} görsel {sonuc['sure']:.2f} sn'de işlendi "
-                             f"(height + normal + AO).")
-        self.durum.set("Haritalar hazır. Diğer sekmeler güncellendi.")
-        for anahtar, dizi in (("height", sonuc["adimlar"]["height"]),
-                              ("normal", sonuc["normal"]), ("ao", sonuc["ao"])):
-            etikete_koy(self.harita_etiketleri[anahtar],
-                        sigdir(pil_gorsel(dizi), HARITA_BOYUTU, HARITA_BOYUTU))
-        self._adimlari_doldur()
-        self._onizleme_gorsellerini_hazirla()
-        self.onizleme_ciz()
-        self.doseme_ciz()
+    def _generation_done(self, result):
+        self.result = result
+        self.preview = result["preview"]
+        h, w = result["rgb"].shape[:2]
+        self.set_text("time", "time_info", w=w, h=h, seconds=result["seconds"])
+        self.set_text("status", "status_maps_ready")
+        self._prepare_preview_images()
+        self._show_result()
 
-    def kaydet(self):
-        if self.sonuc is None:
-            messagebox.showinfo("Harita yok", "Önce haritaları üretin.")
+    def _show_result(self):
+        """Show the last result in all tabs (after generating or a language change)."""
+        result = self.result
+        for name, array in (("height", result["steps"]["height"]),
+                            ("normal", result["normal"]), ("ao", result["ao"])):
+            show_on_label(self.map_labels[name], fit(pil_image(array), MAP_SIZE, MAP_SIZE))
+        self._fill_steps()
+        self.draw_preview()
+        self.draw_tiling()
+
+    def save(self):
+        if self.result is None:
+            messagebox.showinfo(self.t("no_maps_title"), self.t("no_maps_msg"))
             return
-        klasor = filedialog.askdirectory(title="Çıktı klasörü", initialdir=PROJE_KLASORU)
-        if not klasor:
+        folder = filedialog.askdirectory(title=self.t("dlg_output_folder"),
+                                         initialdir=PROJECT_FOLDER)
+        if not folder:
             return
-        ad = os.path.splitext(os.path.basename(self.girdi_yolu))[0]
-        yollar = haritalari_kaydet(klasor, ad, self.sonuc["adimlar"]["height"], self.sonuc["normal"],
-                                   self.sonuc["ao"] if self.ao_kaydet.get() else None)
-        self.durum.set("Kaydedildi: " + ", ".join(os.path.basename(y) for y in yollar.values()))
-        messagebox.showinfo("Kaydedildi", "\n".join(yollar.values()))
+        name = os.path.splitext(os.path.basename(self.input_path))[0]
+        paths = save_maps(folder, name, self.result["steps"]["height"], self.result["normal"],
+                          self.result["ao"] if self.save_ao.get() else None)
+        self.set_text("status", "status_saved",
+                      files=", ".join(os.path.basename(path) for path in paths.values()))
+        messagebox.showinfo(self.t("saved_title"), "\n".join(paths.values()))
 
-    # =========================================================== 2. İşlem Adımları
+    # ========================================================== 2. Pipeline Steps
 
-    def _adimlar_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=(BOSLUK, BOSLUK, 0, 0))
-        self.defter.add(sekme, text="  2. İşlem Adımları  ")
-        ttk.Label(sekme, wraplength=1200, text=(
-            "Height map ve normal map'in nasıl üretildiği, adım adım. Her görsel bir önceki adımın "
-            "çıktısıdır. Parametreleri 'Haritalar' sekmesinde değiştirip yeniden üretince burası "
-            "da güncellenir.")).pack(anchor="w", pady=(0, 8))
-        dis, self.adim_cercevesi, self.adim_tuvali = kaydirilabilir_cerceve(sekme)
-        dis.pack(fill="both", expand=True)
+    def _steps_tab(self):
+        tab = self._add_tab("tab_steps", padding=(MARGIN, MARGIN, 0, 0))
+        ttk.Label(tab, wraplength=1200, text=self.t("steps_intro")).pack(anchor="w", pady=(0, 8))
+        outer, self.steps_frame, self.steps_canvas = scrollable_frame(tab)
+        outer.pack(fill="both", expand=True)
 
-    def _kart(self, sira, baslik, aciklama, gorsel=None):
-        """Bir adım kartı: başlık, görsel ve tek cümlelik açıklama."""
-        kart = ttk.Frame(self.adim_cercevesi, padding=6, relief="groove")
-        kart.grid(row=sira // 5, column=sira % 5, padx=5, pady=5, sticky="n")
-        ttk.Label(kart, text=f"{sira + 1}. {baslik}", style="Baslik.TLabel").pack(anchor="w")
-        if gorsel is not None:
-            etiket = ttk.Label(kart)
-            etiket.pack(pady=3)
-            etikete_koy(etiket, sigdir(gorsel, KART_BOYUTU, KART_BOYUTU))
-        ttk.Label(kart, text=aciklama, wraplength=KART_BOYUTU, foreground="#444").pack(anchor="w")
-        return kart
+    def _card(self, index, title, description, image=None):
+        """A step card: title, image and a one-sentence explanation."""
+        card = ttk.Frame(self.steps_frame, padding=6, relief="groove")
+        card.grid(row=index // 5, column=index % 5, padx=5, pady=5, sticky="n")
+        ttk.Label(card, text=f"{index + 1}. {title}", style="Heading.TLabel",
+                  wraplength=CARD_SIZE).pack(anchor="w")
+        if image is not None:
+            label = ttk.Label(card)
+            label.pack(pady=3)
+            show_on_label(label, fit(image, CARD_SIZE, CARD_SIZE))
+        ttk.Label(card, text=description, wraplength=CARD_SIZE, foreground="#444").pack(anchor="w")
+        return card
 
-    def _histogram_karti(self, sira, baslik, aciklama, gri):
-        """Histogramı tuval üstünde çubuklarla çizer (256 kutu)."""
-        kart = self._kart(sira, baslik, aciklama)
-        tuval = tk.Canvas(kart, width=KART_BOYUTU, height=120, bg="white", highlightthickness=0)
-        tuval.pack(before=kart.winfo_children()[1], pady=3)
-        sayilar = histogram(gri).astype(np.float64)
-        en_buyuk = max(sayilar.max(), 1)
-        for i, sayi in enumerate(sayilar):
-            x = i * KART_BOYUTU / 256
-            tuval.create_line(x, 120, x, 120 - 115 * sayi / en_buyuk, fill="#3b6ea5")
+    def _histogram_card(self, index, title, description, gray):
+        """Draw the histogram as bars on a canvas (256 bins)."""
+        card = self._card(index, title, description)
+        canvas = tk.Canvas(card, width=CARD_SIZE, height=120, bg="white", highlightthickness=0)
+        canvas.pack(before=card.winfo_children()[1], pady=3)
+        counts = histogram(gray).astype(np.float64)
+        largest = max(counts.max(), 1)
+        for i, count in enumerate(counts):
+            x = i * CARD_SIZE / 256
+            canvas.create_line(x, 120, x, 120 - 115 * count / largest, fill="#3b6ea5")
 
-    def _adimlari_doldur(self):
-        for cocuk in self.adim_cercevesi.winfo_children():
-            cocuk.destroy()
-        s = self.sonuc
-        a, p = s["adimlar"], s["p"]
-        sira = 0
+    def _fill_steps(self):
+        for child in self.steps_frame.winfo_children():
+            child.destroy()
+        r = self.result
+        steps, p = r["steps"], r["p"]
+        index = 0
 
-        def ekle(baslik, aciklama, dizi):
-            nonlocal sira
-            self._kart(sira, baslik, aciklama, pil_gorsel(dizi))
-            sira += 1
+        def add(name, array, suffix="", **values):
+            nonlocal index
+            self._card(index, self.t(f"step_{name}_title", **values),
+                       self.t(f"step_{name}_desc", **values) + suffix, pil_image(array))
+            index += 1
 
-        ekle("Orijinal", "Girdi görseli (renkli).", s["rgb"])
-        ekle("Gri tonlama", "0.299R + 0.587G + 0.114B. Yükseklik tek sayı olduğu için renk tek "
-             "kanala indirildi; parlak = yüksek varsayımı.", a["gri"] / 255)
-        if a["isik_temiz"] is not None:
-            sigma = p["isik_sigma"] or varsayilan_isik_sigma(a["gri"].shape)
-            ekle("Aydınlatma temizlendi", f"Görsel − Gaussian(σ={sigma:g}) + ortalama. Yavaş değişen "
-                 "ışık/gölge silindi, doku kaldı (yüksek geçiren filtre).", a["isik_temiz"] / 255)
-            once = a["isik_temiz"]
+        def add_histogram(name, gray):
+            nonlocal index
+            self._histogram_card(index, self.t(f"step_{name}_title"),
+                                 self.t(f"step_{name}_desc"), gray)
+            index += 1
+
+        add("original", r["rgb"])
+        add("gray", steps["gray"] / 255)
+        if steps["lighting_removed"] is not None:
+            sigma = p["lighting_sigma"] or default_lighting_sigma(steps["gray"].shape)
+            add("lighting", steps["lighting_removed"] / 255, sigma=f"{sigma:g}")
+            before = steps["lighting_removed"]
         else:
-            once = a["gri"]
-        self._histogram_karti(sira, "Histogram (eşitleme öncesi)",
-                              "Parlaklıklar dar bir aralığa sıkışmış olabilir.", once)
-        sira += 1
-        ekle("Histogram eşitlendi", "Birikimli histogram (CDF) ile parlaklıklar 0-255'e yayıldı; "
-             "kontrast arttı.", a["esitlenmis"])
-        self._histogram_karti(sira, "Histogram (eşitleme sonrası)",
-                              "Değerler tüm aralığa yayıldı (CDF yaklaşık doğrusal).",
-                              a["esitlenmis"] * 255)
-        sira += 1
-        for sigma, agirlik, bulanik in a["olcekler"]:
-            ekle(f"Ölçek σ={sigma:g} (ağırlık {agirlik:g})",
-                 "Küçük σ ince pürüzü, büyük σ taşın genel şeklini taşır.", bulanik)
-        ekle("Height map", "Ölçeklerin ağırlıklı toplamı, 0-1'e normalize edildi"
-             + (" ve ters çevrildi." if p["ters"] else "."), a["height"])
-        ekle("Sobel gx", "Sağ − sol: yatay eğim. Gri = düz, açık = sağa doğru yükseliyor.",
-             gradyan_gorsel(s["gx"]))
-        ekle("Sobel gy", "Üst − alt: dikey eğim (Y yukarı, OpenGL tarzı). Açık = yukarı yükseliyor.",
-             gradyan_gorsel(s["gy"]))
-        ekle("Normal map", f"n = normalize(−gx·{p['siddet']:g}, −gy·{p['siddet']:g}, 1), renk = "
-             "(n·0.5+0.5)·255. Düz yüzey (128,128,255) mavisi."
-             + (" Y ters (DirectX)." if p["y_ters"] else ""), s["normal"])
-        ekle("Ambient occlusion", f"Gaussian(σ={p['ao_sigma']:g}) − height > 0 olan yerler çukurdur, "
-             "koyu gösterilir.", s["ao"])
-        self.adim_tuvali.yview_moveto(0)
+            before = steps["gray"]
+        add_histogram("hist_before", before)
+        add("equalized", steps["equalized"])
+        add_histogram("hist_after", steps["equalized"] * 255)
+        for sigma, weight, blurred in steps["scales"]:
+            add("scale", blurred, sigma=f"{sigma:g}", weight=f"{weight:g}")
+        self._card(index, self.t("step_height_title"),
+                   self.t("step_height_desc_inverted" if p["invert"] else "step_height_desc"),
+                   pil_image(steps["height"]))
+        index += 1
+        add("gx", gradient_image(r["gx"]))
+        add("gy", gradient_image(r["gy"]))
+        add("normal", r["normal"], strength=f"{p['strength']:g}",
+            suffix=self.t("step_normal_flipped") if p["flip_y"] else "")
+        add("ao", r["ao"], sigma=f"{p['ao_sigma']:g}")
+        self.steps_canvas.yview_moveto(0)
 
-    # ============================================================ 3. Işık Önizleme
+    # ============================================================ 3. Light Preview
 
-    def _onizleme_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=BOSLUK)
-        self.defter.add(sekme, text="  3. Işık Önizleme  ")
-        ust = ttk.Frame(sekme)
-        ust.pack(fill="x")
-        self.mod = tk.IntVar(value=4)
-        for deger, yazi in ((1, "1  Doku × aydınlatma"), (2, "2  Sadece normal map"),
-                            (3, "3  Sadece height map"), (4, "4  Karşılaştırma")):
-            ttk.Radiobutton(ust, text=yazi, value=deger, variable=self.mod,
-                            command=self.onizleme_ciz).pack(side="left", padx=(0, 14))
-        self.isik_yazisi = tk.StringVar(value="")
-        ttk.Label(ust, textvariable=self.isik_yazisi, font=("Consolas", 10)).pack(side="right")
-        ttk.Label(sekme, foreground="#444", wraplength=1250, text=(
-            "Fareyi görselin üstünde gezdirin: ışık fare yönünden gelir (ortada = tepeden). "
-            "Aydınlatma Lambert ile hesaplanır: parlaklık = max(0, n · L). Karşılaştırmada solda "
-            "haritasız sade doku (düz normal), sağda normal map + height'tan türetilen AO eklenmiş "
-            "hali aynı ışık altında. Klavyede 1-4 ile mod değişir.")).pack(anchor="w", pady=6)
-        self.onizleme_tuvali = tk.Canvas(sekme, bg="#1e1e22", highlightthickness=0)
-        self.onizleme_tuvali.pack(fill="both", expand=True)
-        self.onizleme_tuvali.bind("<Motion>", self._fare_hareketi)
+    def _preview_tab(self):
+        tab = self._add_tab("tab_preview")
+        top = ttk.Frame(tab)
+        top.pack(fill="x")
+        for value in (1, 2, 3, 4):
+            ttk.Radiobutton(top, text=self.t(f"mode_{value}"), value=value, variable=self.mode,
+                            command=self.draw_preview).pack(side="left", padx=(0, 14))
+        ttk.Label(top, textvariable=self.light_text, font=("Consolas", 10)).pack(side="right")
+        ttk.Label(tab, foreground="#444", wraplength=1250,
+                  text=self.t("preview_help")).pack(anchor="w", pady=6)
+        self.preview_canvas = tk.Canvas(tab, bg="#1e1e22", highlightthickness=0)
+        self.preview_canvas.pack(fill="both", expand=True)
+        self.preview_canvas.bind("<Motion>", self._on_mouse_move)
 
-    def _onizleme_gorsellerini_hazirla(self):
-        aw, ah = self.onizleme["boyut"]
-        self.onizleme_normal = ImageTk.PhotoImage(
-            Image.fromarray(self.onizleme["normal_rgb"]).resize((aw, ah), Image.LANCZOS))
-        self.onizleme_height = ImageTk.PhotoImage(
-            Image.fromarray(self.onizleme["height_rgb"]).resize((aw, ah), Image.LANCZOS))
-        self.fare = (aw // 4, ah // 4)               # başlangıçta ışık sol üstten
+    def _prepare_preview_images(self):
+        dw, dh = self.preview["size"]
+        self.preview_normal = ImageTk.PhotoImage(
+            Image.fromarray(self.preview["normal_rgb"]).resize((dw, dh), Image.LANCZOS))
+        self.preview_height = ImageTk.PhotoImage(
+            Image.fromarray(self.preview["height_rgb"]).resize((dw, dh), Image.LANCZOS))
+        self.mouse = (dw // 4, dh // 4)              # at the start the light comes from the top left
 
-    def _fare_hareketi(self, olay):
-        """Her fare olayında çizmek yerine en fazla ~60 kare/sn çizeriz."""
-        self.fare = (olay.x, olay.y)
-        if not self.cizim_bekliyor:
-            self.cizim_bekliyor = True
-            self.kok.after(16, self.onizleme_ciz)
+    def _on_mouse_move(self, event):
+        """Instead of drawing on every mouse event we draw at most ~60 frames/s."""
+        self.mouse = (event.x, event.y)
+        if not self.draw_pending:
+            self.draw_pending = True
+            self.root.after(16, self.draw_preview)
 
-    def onizleme_ciz(self):
-        self.cizim_bekliyor = False
-        t = self.onizleme_tuvali
-        t.delete("all")
-        if self.onizleme is None:
-            t.create_text(20, 20, anchor="nw", fill="white", text="Önce haritaları üretin.")
+    def draw_preview(self):
+        self.draw_pending = False
+        c = self.preview_canvas
+        c.delete("all")
+        if self.preview is None:
+            c.create_text(20, 20, anchor="nw", fill="white", text=self.t("preview_no_maps"))
             return
-        aw, ah = self.onizleme["boyut"]
-        mod = self.mod.get()
-        genislik = 2 * aw + BOSLUK if mod == 4 else aw
-        isik = isik_yonu(self.fare[0], self.fare[1], genislik / 2, ah / 2, max(aw, ah) / 2)
-        self.isik_yazisi.set(f"ışık = ({isik[0]:+.2f}, {isik[1]:+.2f}, {isik[2]:+.2f})")
+        dw, dh = self.preview["size"]
+        mode = self.mode.get()
+        width = 2 * dw + MARGIN if mode == 4 else dw
+        light = light_direction(self.mouse[0], self.mouse[1], width / 2, dh / 2, max(dw, dh) / 2)
+        self.light_text.set(self.t("light_info", x=light[0], y=light[1], z=light[2]))
 
-        def ciz(dizi_0_1, x):
-            foto = ImageTk.PhotoImage(pil_gorsel(dizi_0_1))
-            t.create_image(x, 0, image=foto, anchor="nw")
-            return foto
+        def draw(array_01, x):
+            photo = ImageTk.PhotoImage(pil_image(array_01))
+            c.create_image(x, 0, image=photo, anchor="nw")
+            return photo
 
-        if mod == 1:
-            self._fotolar = [ciz(aydinlat(self.onizleme["renk"], self.onizleme["normaller"], isik), 0)]
-        elif mod == 2:
-            t.create_image(0, 0, image=self.onizleme_normal, anchor="nw")
-        elif mod == 3:
-            t.create_image(0, 0, image=self.onizleme_height, anchor="nw")
+        if mode == 1:
+            self._photos = [draw(shade(self.preview["color"], self.preview["normals"], light), 0)]
+        elif mode == 2:
+            c.create_image(0, 0, image=self.preview_normal, anchor="nw")
+        elif mode == 3:
+            c.create_image(0, 0, image=self.preview_height, anchor="nw")
         else:
-            sade, haritali = karsilastirma(self.onizleme, isik)
-            self._fotolar = [ciz(sade, 0), ciz(haritali, aw + BOSLUK)]
-            for x, yazi in ((0, "Sade doku (haritasız)"), (aw + BOSLUK, "Normal + height (AO) eklenmiş")):
-                kutu = t.create_text(x + 10, 10, anchor="nw", fill="white", text=yazi,
+            plain, mapped = compare(self.preview, light)
+            self._photos = [draw(plain, 0), draw(mapped, dw + MARGIN)]
+            for x, key in ((0, "preview_plain"), (dw + MARGIN, "preview_mapped")):
+                text = c.create_text(x + 10, 10, anchor="nw", fill="white", text=self.t(key),
                                      font=("Segoe UI", 10, "bold"))
-                x0, y0, x1, y1 = t.bbox(kutu)
-                t.tag_lower(t.create_rectangle(x0 - 5, y0 - 3, x1 + 5, y1 + 3, fill="#000000",
-                                               outline=""), kutu)
-        if mod in (1, 4):                             # ışık kaynağının konumu
-            fx, fy = self.fare
-            t.create_oval(fx - 6, fy - 6, fx + 6, fy + 6, outline="#ffe066", width=2)
+                x0, y0, x1, y1 = c.bbox(text)
+                c.tag_lower(c.create_rectangle(x0 - 5, y0 - 3, x1 + 5, y1 + 3, fill="#000000",
+                                               outline=""), text)
+        if mode in (1, 4):                            # position of the light source
+            mx, my = self.mouse
+            c.create_oval(mx - 6, my - 6, mx + 6, my + 6, outline="#ffe066", width=2)
 
-    # ============================================================ 4. Döşeme kontrolü
+    # ============================================================= 4. Tiling Check
 
-    def _doseme_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=BOSLUK)
-        self.defter.add(sekme, text="  4. Döşeme Kontrolü  ")
-        ust = ttk.Frame(sekme)
-        ust.pack(fill="x")
-        self.doseme_haritasi = tk.StringVar(value="normal")
-        for deger, yazi in (("orijinal", "Orijinal"), ("height", "Height"),
-                            ("normal", "Normal"), ("ao", "AO")):
-            ttk.Radiobutton(ust, text=yazi, value=deger, variable=self.doseme_haritasi,
-                            command=self.doseme_ciz).pack(side="left", padx=(0, 12))
-        ttk.Label(ust, text="   Tekrar:").pack(side="left")
-        self.doseme_tekrar = tk.IntVar(value=3)
-        ttk.Spinbox(ust, from_=2, to=4, width=4, textvariable=self.doseme_tekrar,
-                    command=self.doseme_ciz).pack(side="left", padx=4)
-        ttk.Label(sekme, foreground="#444", wraplength=1250, text=(
-            "Seçilen harita yan yana ve alt alta dizilir. Oyunda doku tekrarlandığında ek yeri "
-            "görünmemesi için 'Haritalar' sekmesinde 'Döşenebilir (tile)' açık olmalı: o zaman "
-            "konvolüsyonlarda kenar dolgusu 'wrap' olur (sağdan taşan çekirdek soldaki piksellere "
-            "bakar). Kapalıyken 'reflect' kullanılır ve kenarlarda iz kalabilir. (Girdi görselinin "
-            "kendisi döşenebilir değilse orijinalde de ek yeri görünür.)")).pack(anchor="w", pady=6)
-        self.doseme_bilgi = tk.StringVar(value="")
-        ttk.Label(sekme, textvariable=self.doseme_bilgi, style="Baslik.TLabel").pack(anchor="w")
-        self.doseme_etiketi = ttk.Label(sekme)
-        self.doseme_etiketi.pack(pady=6)
+    def _tiling_tab(self):
+        tab = self._add_tab("tab_tiling")
+        top = ttk.Frame(tab)
+        top.pack(fill="x")
+        for value in ("original", "height", "normal", "ao"):
+            ttk.Radiobutton(top, text=self.t("tile_" + value), value=value,
+                            variable=self.tiling_map,
+                            command=self.draw_tiling).pack(side="left", padx=(0, 12))
+        ttk.Label(top, text=self.t("repeat")).pack(side="left")
+        ttk.Spinbox(top, from_=2, to=4, width=4, textvariable=self.tiling_repeat,
+                    command=self.draw_tiling).pack(side="left", padx=4)
+        ttk.Label(tab, foreground="#444", wraplength=1250,
+                  text=self.t("tiling_help")).pack(anchor="w", pady=6)
+        ttk.Label(tab, textvariable=self.texts["tiling"], style="Heading.TLabel").pack(anchor="w")
+        self.tiling_label = ttk.Label(tab)
+        self.tiling_label.pack(pady=6)
 
-    def doseme_ciz(self):
-        if self.sonuc is None:
+    def draw_tiling(self):
+        if self.result is None:
             return
-        s = self.sonuc
-        dizi = {"orijinal": s["rgb"], "height": s["adimlar"]["height"],
-                "normal": s["normal"], "ao": s["ao"]}[self.doseme_haritasi.get()]
+        r = self.result
+        array = {"original": r["rgb"], "height": r["steps"]["height"],
+                 "normal": r["normal"], "ao": r["ao"]}[self.tiling_map.get()]
         try:
-            n = int(self.doseme_tekrar.get())
+            n = int(self.tiling_repeat.get())
         except (ValueError, tk.TclError):
             n = 3
-        gorsel = pil_gorsel(dizi)
-        dosenmis = Image.new(gorsel.mode, (gorsel.width * n, gorsel.height * n))
+        image = pil_image(array)
+        tiled = Image.new(image.mode, (image.width * n, image.height * n))
         for i in range(n):
             for j in range(n):
-                dosenmis.paste(gorsel, (j * gorsel.width, i * gorsel.height))
-        etikete_koy(self.doseme_etiketi, sigdir(dosenmis, 620, 620))
-        self.doseme_bilgi.set(f"{n}x{n} döşeme  —  tile modu: {'AÇIK (wrap)' if s['p']['tile'] else 'KAPALI (reflect)'}")
+                tiled.paste(image, (j * image.width, i * image.height))
+        show_on_label(self.tiling_label, fit(tiled, 620, 620))
+        mode_key = "tile_on" if r["p"]["tile"] else "tile_off"
+        self.set_text("tiling", "tiling_info", n=n, mode=lambda: self.t(mode_key))
 
-    # ==================================================================== 5. Testler
+    # =================================================================== 5. Tests
 
-    def _testler_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=BOSLUK)
-        self.defter.add(sekme, text="  5. Testler  ")
-        ust = ttk.Frame(sekme)
-        ust.pack(fill="x")
-        self.test_dugmesi = ttk.Button(ust, text="Testleri çalıştır", style="Buyuk.TButton",
-                                       command=self.testleri_calistir)
-        self.test_dugmesi.pack(side="left")
-        self.test_ozeti = tk.StringVar(value="test_operations.py: gri tonlama, konvolüsyon "
-                                             "(çift döngülü referansla), Gaussian, Sobel, normal map, "
-                                             "tile, histogram, AO, önizleme hesapları ve hız.")
-        ttk.Label(ust, textvariable=self.test_ozeti, wraplength=1000).pack(side="left", padx=12)
-        cerceve = ttk.Frame(sekme)
-        cerceve.pack(fill="both", expand=True, pady=8)
-        self.test_metni = tk.Text(cerceve, font=("Consolas", 10), wrap="none")
-        cubuk = ttk.Scrollbar(cerceve, command=self.test_metni.yview)
-        self.test_metni.configure(yscrollcommand=cubuk.set)
-        self.test_metni.pack(side="left", fill="both", expand=True)
-        cubuk.pack(side="right", fill="y")
-        self.test_metni.tag_configure("gecti", foreground="#1a7f37")
-        self.test_metni.tag_configure("kaldi", foreground="#c0392b", font=("Consolas", 10, "bold"))
-        self.test_metni.tag_configure("ozet", font=("Consolas", 11, "bold"))
+    def _tests_tab(self):
+        tab = self._add_tab("tab_tests")
+        top = ttk.Frame(tab)
+        top.pack(fill="x")
+        self.test_button = ttk.Button(top, text=self.t("run_tests"), style="Big.TButton",
+                                      command=self.run_tests)
+        self.test_button.pack(side="left")
+        ttk.Label(top, textvariable=self.texts["tests"], wraplength=1000).pack(side="left", padx=12)
+        frame = ttk.Frame(tab)
+        frame.pack(fill="both", expand=True, pady=8)
+        self.test_output = tk.Text(frame, font=("Consolas", 10), wrap="none")
+        bar = ttk.Scrollbar(frame, command=self.test_output.yview)
+        self.test_output.configure(yscrollcommand=bar.set)
+        self.test_output.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y")
+        self.test_output.tag_configure("pass", foreground="#1a7f37")
+        self.test_output.tag_configure("fail", foreground="#c0392b", font=("Consolas", 10, "bold"))
+        self.test_output.tag_configure("summary", font=("Consolas", 11, "bold"))
 
-    def testleri_calistir(self):
-        """test_operations.py'yi ayrı bir Python sürecinde çalıştırır (komut satırında
-        çalıştırmakla birebir aynı) ve çıktısını satır satır pencereye aktarır."""
-        self.test_metni.delete("1.0", "end")
-        self.test_dugmesi.configure(state="disabled")
-        self.test_ozeti.set("Testler çalışıyor…")
-        ortam = dict(os.environ, PYTHONIOENCODING="utf-8")
+    def run_tests(self):
+        """Run test_operations.py in a separate Python process (exactly the same
+        as running it on the command line) and copy its output to the window
+        line by line."""
+        self.test_lines = []
+        self.test_output.delete("1.0", "end")
+        self.set_text("tests", "tests_running")
+        environment = dict(os.environ, PYTHONIOENCODING="utf-8")
 
-        def calistir():
-            surec = subprocess.Popen(
-                [sys.executable, "-u", os.path.join(PROJE_KLASORU, "test_operations.py")],
-                cwd=PROJE_KLASORU, env=ortam, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                text=True, encoding="utf-8", errors="replace",
+        def run():
+            process = subprocess.Popen(
+                [sys.executable, "-u", os.path.join(PROJECT_FOLDER, "test_operations.py")],
+                cwd=PROJECT_FOLDER, env=environment, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            for satir in surec.stdout:
-                self.kuyruk.put((self._test_satiri, satir))
-            return surec.wait()
-        self.arka_planda(calistir, self._testler_bitti)
+            for line in process.stdout:
+                self.queue.put((None, self._test_line, line))
+            return process.wait()
+        self.in_background("tests", run, self._tests_done)
 
-    def _test_satiri(self, satir):
-        etiket = ("gecti" if satir.startswith("GEÇTİ") else "kaldi" if satir.startswith("KALDI")
-                  else "ozet" if "test geçti" in satir else None)
-        self.test_metni.insert("end", satir, etiket)
-        self.test_metni.see("end")
+    def _test_line(self, line):
+        self.test_lines.append(line)
+        self._insert_test_line(line)
 
-    def _testler_bitti(self, kod):
-        self.test_dugmesi.configure(state="normal")
-        son = self.test_metni.get("end-2l", "end").strip()
-        self.test_ozeti.set(("Tüm testler geçti: " if kod == 0 else "Başarısız test var: ") + son)
+    def _insert_test_line(self, line):
+        tag = ("pass" if line.startswith("PASS") else "fail" if line.startswith("FAIL")
+               else "summary" if TEST_SUMMARY.search(line) else None)
+        self.test_output.insert("end", line, tag)
+        self.test_output.see("end")
 
-    # ========================================================== 6. OpenCV doğrulama
-
-    def _dogrulama_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=BOSLUK)
-        self.defter.add(sekme, text="  6. OpenCV Doğrulama  ")
-        ust = ttk.Frame(sekme)
-        ust.pack(fill="x")
-        self.dogrulama_dugmesi = ttk.Button(ust, text="Doğrulamayı çalıştır", style="Buyuk.TButton",
-                                            command=self.dogrulama_calistir)
-        self.dogrulama_dugmesi.pack(side="left")
-        self.dogrulama_durumu = tk.StringVar(value=(
-            "Elle yazılan işlemler OpenCV'nin hazır fonksiyonlarıyla aynı girdide karşılaştırılır. "
-            "OpenCV sadece burada kullanılır, ana kodda yoktur."))
-        ttk.Label(ust, textvariable=self.dogrulama_durumu, wraplength=1000).pack(side="left", padx=12)
-
-        ttk.Label(sekme, text="Doğruluk (256x256 rastgele görsel)", style="Baslik.TLabel").pack(anchor="w", pady=(12, 2))
-        self.dogruluk_tablosu = self._tablo(sekme, [("İşlem", 190), ("En büyük fark", 120),
-                                                    ("Tolerans", 90), ("Sonuç", 80), ("Not", 420)], 7)
-        ttk.Label(sekme, text="Hız (en iyi 3 ölçüm)", style="Baslik.TLabel").pack(anchor="w", pady=(12, 2))
-        self.hiz_tablosu = self._tablo(sekme, [("Boyut", 100), ("İşlem", 200), ("Bizim kod", 120),
-                                               ("OpenCV", 120), ("Oran", 90)], 9)
-        ttk.Label(sekme, foreground="#444", wraplength=1250, text=(
-            "Oran = bizim süre / OpenCV süresi. OpenCV C++ ile yazılmış ve SIMD işlemci komutlarıyla "
-            "optimize edilmiştir; bizim kod okunaklı NumPy'dir. Sonuçlar aynı, hız farklı. "
-            "Sobel'de bizim gy = −OpenCV gy'dir, çünkü OpenGL normal map'leri için Y'yi yukarı "
-            "pozitif aldık.")).pack(anchor="w", pady=8)
-
-    def _tablo(self, ust, sutunlar, satir_sayisi):
-        tablo = ttk.Treeview(ust, columns=[ad for ad, _ in sutunlar], show="headings",
-                             height=satir_sayisi)
-        for ad, genislik in sutunlar:
-            tablo.heading(ad, text=ad)
-            tablo.column(ad, width=genislik, anchor="w")
-        tablo.tag_configure("kaldi", foreground="#c0392b")
-        tablo.pack(anchor="w")
-        return tablo
-
-    def dogrulama_calistir(self):
-        if PROJE_KLASORU not in sys.path:
-            sys.path.insert(0, PROJE_KLASORU)
-        import verify_opencv as d
-        if d.cv2 is None:
-            self.dogrulama_durumu.set("OpenCV (cv2) kurulu değil; doğrulama atlandı. "
-                                      "Kurmak için: pip install opencv-python")
+    def _tests_done(self, exit_code):
+        summary = TEST_SUMMARY.search("".join(self.test_lines[-3:]))
+        if summary is None:
+            self.set_text("tests", "tests_no_summary", code=exit_code)
             return
-        for tablo in (self.dogruluk_tablosu, self.hiz_tablosu):
-            tablo.delete(*tablo.get_children())
-        self.dogrulama_dugmesi.configure(state="disabled")
-        self.dogrulama_durumu.set(f"OpenCV {d.cv2.__version__}: doğruluk hesaplanıyor…")
+        passed, total = summary.groups()
+        self.set_text("tests", "tests_all_passed" if exit_code == 0 else "tests_some_failed",
+                      passed=passed, total=total)
 
-        def calistir():
-            satirlar = [k() for k in d.KARSILASTIRMALAR]
-            self.kuyruk.put((self._dogruluk_geldi, satirlar))
-            return d.hiz_tablosu()
-        self.arka_planda(calistir, self._hiz_geldi)
+    # ====================================================== 6. OpenCV Verification
 
-    def _dogruluk_geldi(self, satirlar):
-        for ad, fark, tolerans, notu in satirlar:
-            tamam = fark <= tolerans
-            self.dogruluk_tablosu.insert("", "end", values=(ad, f"{fark:.2e}", f"{tolerans:.0e}",
-                                                            "GEÇTİ" if tamam else "KALDI", notu),
-                                         tags=() if tamam else ("kaldi",))
-        self.dogrulama_durumu.set("Doğruluk tamam. Hız ölçülüyor (10-20 sn sürebilir)…")
+    def _verify_tab(self):
+        tab = self._add_tab("tab_verify")
+        top = ttk.Frame(tab)
+        top.pack(fill="x")
+        self.verify_button = ttk.Button(top, text=self.t("run_verify"), style="Big.TButton",
+                                        command=self.run_verification)
+        self.verify_button.pack(side="left")
+        ttk.Label(top, textvariable=self.texts["verify"], wraplength=1000).pack(side="left", padx=12)
 
-    def _hiz_geldi(self, satirlar):
-        for boyut, ad, t_bizim, t_ocv, oran in satirlar:
-            self.hiz_tablosu.insert("", "end", values=(boyut, ad, f"{t_bizim:.1f} ms",
-                                                       f"{t_ocv:.1f} ms", f"{oran:.0f}x"))
-        self.dogrulama_dugmesi.configure(state="normal")
-        self.dogrulama_durumu.set("Doğrulama bitti.")
+        ttk.Label(tab, text=self.t("accuracy_title"), style="Heading.TLabel").pack(
+            anchor="w", pady=(12, 2))
+        self.accuracy_table = self._table(tab, [("col_operation", 190), ("col_largest_diff", 130),
+                                                ("col_tolerance", 90), ("col_result", 80),
+                                                ("col_note", 420)], 7)
+        ttk.Label(tab, text=self.t("speed_title"), style="Heading.TLabel").pack(
+            anchor="w", pady=(12, 2))
+        self.speed_table = self._table(tab, [("col_size", 100), ("col_operation", 200),
+                                             ("col_our_code", 120), ("col_opencv", 120),
+                                             ("col_ratio", 90)], 9)
+        ttk.Label(tab, foreground="#444", wraplength=1250,
+                  text=self.t("verify_note")).pack(anchor="w", pady=8)
 
-    # ========================================================= 7. Unity'de Kullanım
+    def _table(self, parent, columns, row_count):
+        table = ttk.Treeview(parent, columns=[key for key, _ in columns], show="headings",
+                             height=row_count)
+        for key, width in columns:
+            table.heading(key, text=self.t(key))
+            table.column(key, width=width, anchor="w")
+        table.tag_configure("fail", foreground="#c0392b")
+        table.pack(anchor="w")
+        return table
 
-    def _unity_sekmesi(self):
-        sekme = ttk.Frame(self.defter, padding=BOSLUK)
-        self.defter.add(sekme, text="  7. Unity'de Kullanım  ")
-        metin = tk.Text(sekme, wrap="word", font=("Segoe UI", 11), relief="flat",
-                        background=self.kok.cget("background"))
-        metin.pack(fill="both", expand=True)
-        metin.tag_configure("baslik", font=("Segoe UI", 13, "bold"), spacing1=10, spacing3=4)
-        bolumler = [
-            ("Unity'ye aktarma", [
-                "1. Normal map (_normal.png): Inspector'da Texture Type = Normal map, Apply.",
-                "2. Height map (_height.png): sRGB (Color Texture) kutusunu kapatın; bu renk değil, veridir.",
-                "3. AO (_ao.png): sRGB kapalı.",
-                "4. Materyal (Built-in Standard veya URP/HDRP Lit): Albedo = orijinal doku, Normal Map = "
-                "_normal.png, Height Map = _height.png (parallax ≈ 0.02 ile başlayın), Occlusion = _ao.png.",
-                "5. Doku tekrarlanacaksa 'Döşenebilir (tile)' ile üretin ve materyalde Tiling'i artırın.",
-            ]),
-            ("Normal map yönü", [
-                "Unity ve Godot OpenGL tarzı (yeşil = yukarı) bekler: varsayılan çıktı doğrudur.",
-                "Unreal Engine DirectX tarzı bekler: 'Y ters (DirectX / Unreal)' seçeneğini açın.",
-            ]),
-            ("Sınırlılıklar", [
-                "• Tek fotoğraftan gerçek derinlik çıkmaz; parlaklık yükseklik gibi yorumlanır.",
-                "• Renk ile yükseklik her zaman uyuşmaz (açık renk harç, koyu lekeler). "
-                "'Yüksekliği ters çevir' sadece tüm görseli çevirir.",
-                "• Fotoğraftaki sert gölgeler çukur sanılır; aydınlatma temizleme sadece geniş ölçekli "
-                "gradyanları siler.",
-                "• Siluet düz kalır: normal ve parallax sadece ışığı değiştirir, geometriyi değil.",
-                "• AO basit bir yaklaşımdır, ışın tabanlı gerçek ortam gölgesi değildir.",
-            ]),
-        ]
-        for baslik, satirlar in bolumler:
-            metin.insert("end", baslik + "\n", "baslik")
-            for satir in satirlar:
-                metin.insert("end", satir + "\n")
-        metin.configure(state="disabled")
+    def run_verification(self):
+        if PROJECT_FOLDER not in sys.path:
+            sys.path.insert(0, PROJECT_FOLDER)
+        import verify_opencv as verification
+        if verification.cv2 is None:
+            self.set_text("verify", "verify_no_cv2")
+            return
+        self.accuracy_rows, self.speed_rows = [], []
+        self._fill_accuracy_table()
+        self._fill_speed_table()
+        self.set_text("verify", "verify_accuracy_running", version=verification.cv2.__version__)
+
+        def run():
+            rows = [comparison() for comparison in verification.COMPARISONS]
+            self.queue.put((None, self._accuracy_ready, rows))
+            return verification.speed_table()
+        self.in_background("verify", run, self._speed_ready)
+
+    def _accuracy_ready(self, rows):
+        self.accuracy_rows = rows
+        self._fill_accuracy_table()
+        self.set_text("verify", "verify_speed_running")
+
+    def _speed_ready(self, rows):
+        self.speed_rows = rows
+        self._fill_speed_table()
+        self.set_text("verify", "verify_done")
+
+    def _fill_accuracy_table(self):
+        table = self.accuracy_table
+        table.delete(*table.get_children())
+        for name, difference, tolerance, note in self.accuracy_rows:
+            ok = difference <= tolerance
+            table.insert("", "end", tags=() if ok else ("fail",), values=(
+                translate_data(self.language, name), f"{difference:.2e}", f"{tolerance:.0e}",
+                self.t("result_pass" if ok else "result_fail"),
+                translate_data(self.language, note)))
+
+    def _fill_speed_table(self):
+        table = self.speed_table
+        table.delete(*table.get_children())
+        for size, name, t_ours, t_ocv, ratio in self.speed_rows:
+            table.insert("", "end", values=(size, translate_data(self.language, name),
+                                            f"{t_ours:.1f} ms", f"{t_ocv:.1f} ms", f"{ratio:.0f}x"))
+
+    # ========================================================== 7. Using in Unity
+
+    def _unity_tab(self):
+        tab = self._add_tab("tab_unity")
+        text = tk.Text(tab, wrap="word", font=("Segoe UI", 11), relief="flat",
+                       background=self.root.cget("background"))
+        text.pack(fill="both", expand=True)
+        text.tag_configure("heading", font=("Segoe UI", 13, "bold"), spacing1=10, spacing3=4)
+        for heading, lines in self.t("unity_sections"):
+            text.insert("end", heading + "\n", "heading")
+            for line in lines:
+                text.insert("end", line + "\n")
+        text.configure(state="disabled")
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="python -m texture_tool.gui",
+                                     description="Tabbed interface of the game texture tool.")
+    parser.add_argument("--lang", choices=sorted(LANGUAGES), default=None,
+                        help="interface language (default: the system language; it can also "
+                             "be changed in the window)")
+    args = parser.parse_args(argv)
+
     if sys.platform == "win32":
-        # Windows ölçeklendirmesinde (%125, %150) yazılar bulanık olmasın ve pencere
-        # ekrana sığsın diye uygulamayı DPI farkında yapıyoruz.
+        # With Windows scaling (125%, 150%) we make the application DPI aware so
+        # that the text is not blurry and the window fits on the screen.
         try:
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except (AttributeError, OSError):
             pass
-    kok = tk.Tk()
-    Uygulama(kok)
-    kok.mainloop()
+    root = tk.Tk()
+    App(root, args.lang)
+    root.mainloop()
 
 
 if __name__ == "__main__":

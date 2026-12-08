@@ -1,1 +1,1 @@
-"""Oyun doku aracı: materyal görselinden height map, normal map ve AO üretir."""
+"""Game texture tool: generates a height map, a normal map and AO from a material image."""

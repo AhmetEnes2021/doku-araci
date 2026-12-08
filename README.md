@@ -36,6 +36,7 @@ Gri tonlama, histogram eşitleme, konvolüsyon, Gaussian bulanıklaştırma ve S
 - **Ambient occlusion:** height map'ten türetilen basit bir ortam gölgesi haritası.
 - **Döşenebilir (tile) mod:** doku yan yana dizildiğinde ek yeri oluşmaz.
 - **Sekmeli masaüstü arayüzü:** harita üretme, her işlem adımının görseli, ışık önizlemesi, döşeme kontrolü, testler ve doğrulama tek pencerede.
+- **Türkçe / İngilizce arayüz:** arayüz dili pencerenin sağ üstündeki kutudan, program çalışırken değiştirilebilir.
 - **Işık önizlemesi:** fareyle ışığı gezdirerek normal map'in doku üzerindeki etkisini gösterir; sade doku ile haritalı halini yan yana karşılaştırır.
 - **Komut satırı aracı:** tek komutla harita üretir, betiklerde kullanılabilir.
 - **Testler ve OpenCV ile doğrulama:** elle yazılan işlemlerin doğruluğu hem testlerle hem OpenCV karşılaştırmasıyla gösterilir.
@@ -55,6 +56,8 @@ Komut yazmadan kurmak ve çalıştırmak için depo kökündeki `.bat` dosyalar�
 | `test.bat` | Testleri ve OpenCV karşılaştırmasını çalıştırıp sonuçları gösterir. OpenCV kurulu değilse o adım atlanır. |
 | `uninstall.bat` | `install.bat`'ın kurduklarını geri alır: sanal ortamı ve Python önbellek klasörlerini (`__pycache__`) siler. Silmeden önce onay ister. Proje dosyalarına, örneklere, ürettiğiniz haritalara ve sistemdeki Python'a dokunmaz. |
 
+`.bat` dosyalarının ekrana yazdığı mesajlar İngilizcedir. `install.bat` ve `uninstall.bat` birer evet/hayır sorusu sorar: evet için **Y**, hayır için **N** tuşuna basın.
+
 `run.bat` ve `test.bat` sanal ortam varsa onu kullanır. Sanal ortam yoksa sistemdeki Python'u dener; gerekli paketler orada da yoksa önce `install.bat` dosyasını çalıştırmanızı söyler.
 
 **Neden sanal ortam?** Paketler yalnızca bu proje için, proje klasörünün içine kurulur. Böylece bilgisayardaki başka projelerin paket sürümleri değişmez, klasik `pygame` ile `pygame-ce` çakışmaz, yönetici izni gerekmez ve kurulum `uninstall.bat` ile iz bırakmadan geri alınır.
@@ -70,7 +73,7 @@ Linux ve macOS'ta ya da komut satırını tercih ediyorsanız [Elle kurulum](#el
 | **Python 3.9 veya üzeri** | Evet | Projenin dili (3.14 ile denenmiştir) |
 | **NumPy** | Evet | Tüm görüntü işleme hesapları |
 | **Pillow** | Evet | Görsel dosyalarını okuma ve yazma; arayüzde görselleri gösterme |
-| **pygame-ce** | Yalnızca `--onizle` için | Komut satırından açılan ışık önizleme penceresi |
+| **pygame-ce** | Yalnızca `--preview` için | Komut satırından açılan ışık önizleme penceresi |
 | **tkinter** | Yalnızca arayüz için | Sekmeli masaüstü arayüzü. Windows ve macOS'ta Python ile birlikte gelir; Linux'ta `sudo apt install python3-tk` ile kurulur |
 | **opencv-python** | Hayır (isteğe bağlı) | Yalnızca `verify_opencv.py` karşılaştırması; kurulu değilse o adım atlanır |
 
@@ -114,6 +117,16 @@ python -m texture_tool.gui
 
 Pencere açılınca örnek taş dokusu kendiliğinden yüklenir ve işlenir. Kendi görselinizi kullanmak için "Görsel seç…" düğmesine basın, parametreleri ayarlayıp "Haritaları üret" deyin, sonra "Klasöre kaydet…" ile çıktıları yazdırın.
 
+**Arayüz dili.** Arayüz Türkçe ve İngilizce kullanılabilir. Dil, pencerenin sağ üst köşesindeki **Dil / Language** kutusundan seçilir; değişiklik hemen uygulanır ve yüklü görsel, üretilen haritalar, parametreler, test ve doğrulama sonuçları korunur. Açılışta sistem dili Türkçe ise Türkçe, değilse İngilizce seçilir. Dili komutla belirlemek için:
+
+```bash
+python -m texture_tool.gui --lang tr    # ya da: --lang en
+```
+
+Arayüz metinlerinin iki dildeki karşılıkları `texture_tool/i18n.py` dosyasında tutulur. Testlerin çıktısı gibi komut satırından gelen metinler her iki dilde de İngilizce görünür.
+
+Aşağıdaki ekran görüntüleri İngilizce arayüzden alınmıştır; tabloda sekmelerin Türkçe adları kullanılır.
+
 ![İşlem Adımları sekmesi](docs/gui_pipeline_steps.png)
 
 | Sekme | İçerik |
@@ -139,19 +152,19 @@ Arayüzde görüntü işleme yapılmaz; komut satırıyla aynı fonksiyonları �
 python -m texture_tool examples/stone.png --tile --ao
 
 # Kendi görselinizle (png, jpg ...)
-python -m texture_tool yol/tugla.jpg --cikti-klasoru output
+python -m texture_tool path/brick.jpg --output-dir output
 
 # Daha belirgin kabartma
-python -m texture_tool girdi.png --siddet 3.0
+python -m texture_tool input.png --strength 3.0
 
 # Harcı açık renkli tuğla: harç çukur olsun diye yüksekliği ters çevir
-python -m texture_tool tugla.jpg --ters
+python -m texture_tool brick.jpg --invert
 
 # Unreal Engine için (DirectX tarzı normal map)
-python -m texture_tool girdi.png --y-ters
+python -m texture_tool input.png --flip-y
 
 # Haritaları üret, ardından pygame ışık önizleme penceresini aç
-python -m texture_tool examples/stone.png --tile --onizle
+python -m texture_tool examples/stone.png --tile --preview
 
 # Tüm seçenekleri listele
 python -m texture_tool -h
@@ -163,21 +176,21 @@ python -m texture_tool -h
 
 | Parametre | Varsayılan | Açıklama |
 |---|---|---|
-| `girdi` | (zorunlu) | Girdi görseli |
-| `--cikti-klasoru` | `output` | Çıktıların yazılacağı klasör; yoksa oluşturulur |
-| `--siddet` | `2.0` | Normal map şiddeti; büyüdükçe eğimler dikleşir |
-| `--ters` | kapalı | Yüksekliği ters çevirir (açık renk = çukur) |
+| `input` | (zorunlu) | Girdi görseli |
+| `--output-dir` | `output` | Çıktıların yazılacağı klasör; yoksa oluşturulur |
+| `--strength` | `2.0` | Normal map şiddeti; büyüdükçe eğimler dikleşir |
+| `--invert` | kapalı | Yüksekliği ters çevirir (açık renk = çukur) |
 | `--tile` | kapalı | Döşenebilir mod: filtrelerde kenar dolgusu `wrap` olur (kapalıyken `reflect`) |
 | `--ao` | kapalı | Ambient occlusion haritasını da üretir |
 | `--ao-sigma` | `8` | AO'da çevre ortalaması için bulanıklık genişliği |
-| `--y-ters` | kapalı | Normal map'in yeşil kanalını çevirir (DirectX / Unreal) |
-| `--isik-temizle` / `--no-isik-temizle` | açık | Fotoğraftaki geniş ölçekli ışık ve gölge gradyanını temizler |
-| `--isik-sigma` | büyük kenar / 16 | Bundan büyük ölçekli parlaklık değişimleri "ışık" sayılıp silinir |
-| `--sigmalar` | `1 4 12` | Çok ölçekli detay için bulanıklık sigmaları (ince, orta, geniş) |
-| `--agirliklar` | `0.5 0.3 0.2` | Her sigmanın ağırlığı; sigmalarla aynı sayıda olmalıdır |
-| `--onizle` | kapalı | Haritaları kaydettikten sonra pygame ışık önizleme penceresini açar |
+| `--flip-y` | kapalı | Normal map'in yeşil kanalını çevirir (DirectX / Unreal) |
+| `--remove-lighting` / `--no-remove-lighting` | açık | Fotoğraftaki geniş ölçekli ışık ve gölge gradyanını temizler |
+| `--lighting-sigma` | büyük kenar / 16 | Bundan büyük ölçekli parlaklık değişimleri "ışık" sayılıp silinir |
+| `--sigmas` | `1 4 12` | Çok ölçekli detay için bulanıklık sigmaları (ince, orta, geniş) |
+| `--weights` | `0.5 0.3 0.2` | Her sigmanın ağırlığı; sigmalarla aynı sayıda olmalıdır |
+| `--preview` | kapalı | Haritaları kaydettikten sonra pygame ışık önizleme penceresini açar |
 
-### pygame ışık önizlemesi (`--onizle`)
+### pygame ışık önizlemesi (`--preview`)
 
 Arayüzdeki Işık Önizleme sekmesinin ayrı pencerede açılan halidir.
 
@@ -209,13 +222,13 @@ Windows'ta `test.bat` aşağıdaki iki adımı art arda çalıştırır.
 python test_operations.py
 ```
 
-Sonunda `22/22 test geçti.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
+Sonunda `22/22 tests passed.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
 
 - Gri tonlama ağırlıkları (saf kırmızı, yeşil, mavi)
 - Hızlı konvolüsyonun, piksel piksel gezen çift döngülü basit bir referansla aynı sonucu vermesi
 - Gaussian çekirdeğinin toplamının 1 ve simetrik olması; ayrılabilir uygulamanın tam 2D çekirdekle aynı sonucu vermesi
 - Sobel'in dikey ve yatay kenarlarda beklenen gradyanı vermesi
-- Düz yüzeyde normal map'in her yerde (128, 128, 255) olması; eğimli yüzeyde doğru yöne eğilmesi; `--y-ters` davranışı
+- Düz yüzeyde normal map'in her yerde (128, 128, 255) olması; eğimli yüzeyde doğru yöne eğilmesi; `--flip-y` davranışı
 - Tile modunda kenarların sürekli olması
 - Histogram eşitlemenin değerleri 0–255'e yayması
 - Aydınlatma temizlemenin ışık gradyanını silmesi, AO'nun çukurları karartması
@@ -279,7 +292,7 @@ Araç, "açık renk yüksek, koyu renk çukurdur" varsayımıyla fotoğrafın pa
 
 **Tile modu.** Kenar dolgusu `wrap` olduğunda sağdan taşan çekirdek soldaki piksellere bakar. Doku bir halka gibi işlendiği için yan yana dizildiğinde ek yeri oluşmaz. Testler bunu "önce kaydırıp işlemek = işleyip kaydırmak" eşitliğiyle doğrular.
 
-Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir açıklama vardır.
+Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir açıklama (İngilizce) vardır.
 
 ## Kullanılanlar ve nedenleri
 
@@ -288,7 +301,7 @@ Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir
 | **Python 3** | Projenin dili | Dersin dili; NumPy ile dizi işlemleri kısa ve okunaklı yazılır |
 | **NumPy** | Tüm görüntü işleme ve aydınlatma hesapları | Görsel bir sayı dizisidir; NumPy bu diziler üzerinde piksel döngüsü yazmadan, tek seferde işlem yapmayı sağlar |
 | **Pillow** | Görsel dosyalarını okuma ve yazma; arayüzde görselleri pencereye aktarma | PNG/JPG açıp kaydetmek için; görüntü işleme algoritmalarında kullanılmaz |
-| **pygame-ce** | `--onizle` ile açılan ışık önizleme penceresi | Her karede yeniden hesaplanan görüntüyü hızlıca ekrana çizmek için. Klasik `pygame`'in yeni Python sürümleri için hazır paketi olmadığından topluluk sürümü kullanıldı |
+| **pygame-ce** | `--preview` ile açılan ışık önizleme penceresi | Her karede yeniden hesaplanan görüntüyü hızlıca ekrana çizmek için. Klasik `pygame`'in yeni Python sürümleri için hazır paketi olmadığından topluluk sürümü kullanıldı |
 | **tkinter** (Python ile gelir) | Sekmeli masaüstü arayüzü | Ek kurulum gerektirmez; sekme, tablo ve dosya seçme pencereleri hazır gelir |
 | **argparse** (Python ile gelir) | Komut satırı parametreleri | Ek kurulum gerektirmez, `-h` yardımını kendisi üretir |
 | **threading, queue** (Python ile gelir) | Arayüzde uzun işleri arka planda çalıştırma | Harita üretirken ya da test çalışırken pencere donmasın diye |
@@ -303,7 +316,7 @@ Koddaki her fonksiyonun başında ne yaptığını ve nedenini anlatan kısa bir
 - **Tek hesap kodu:** Komut satırı ve arayüz aynı fonksiyonları çağırır; arayüz yalnızca sonuçları gösterir.
 - **Y ekseni yukarı:** Sobel'de gy "üst − alt" olarak hesaplanır, çünkü Unity ve Godot'un beklediği OpenGL tarzı normal map'lerde yeşil kanal yukarıyı gösterir.
 - **Kenar dolgusu:** Normalde `reflect`, tile modunda `wrap`.
-- **Adlandırma:** Dosya ve klasör adları İngilizcedir. Kodun içindeki fonksiyon ve değişken adları, açıklamalar, komut satırı seçenekleri ve arayüz metinleri Türkçedir, çünkü proje Türkçe bir derste sunulmaktadır.
+- **Dil:** Kodun tamamı İngilizcedir: dosya adları, fonksiyon ve değişken adları, açıklamalar, komut satırı seçenekleri ve komut penceresine yazılan tüm mesajlar. Türkçe metin yalnızca arayüzün çeviri verisi olarak `i18n.py` içinde bulunur; arayüz Türkçe ve İngilizce arasında çalışırken değiştirilebilir.
 
 ## Proje yapısı
 
@@ -324,6 +337,7 @@ doku-araci/
     │   ├── maps.py                Height map, normal map, ambient occlusion
     │   ├── preview.py             Lambert aydınlatma hesapları ve pygame önizleme penceresi
     │   ├── gui.py                 Sekmeli masaüstü arayüzü (tkinter)
+    │   ├── i18n.py                Arayüz metinleri (İngilizce ve Türkçe)
     │   └── __main__.py            Komut satırı arayüzü
     └── examples/
         ├── generate_sample_texture.py   Sentetik taş dokusunu üreten betik
@@ -343,12 +357,12 @@ doku-araci/
    - Occlusion → `_ao.png`
 5. Doku tekrarlanacaksa aracı tile moduyla çalıştırın ve materyalde Tiling değerini artırın.
 
-Unity ve Godot **OpenGL tarzı** (yeşil = yukarı) normal map bekler; varsayılan çıktı doğrudur. **Unreal Engine** DirectX tarzı beklediği için `--y-ters` kullanın (arayüzde "Y ters" seçeneği).
+Unity ve Godot **OpenGL tarzı** (yeşil = yukarı) normal map bekler; varsayılan çıktı doğrudur. **Unreal Engine** DirectX tarzı beklediği için `--flip-y` kullanın (arayüzde "Y ters (DirectX / Unreal)" seçeneği).
 
 ## Sınırlılıklar
 
 - **Tek fotoğraftan gerçek derinlik çıkmaz.** Araç parlaklığı yükseklik gibi yorumlar: açık renk yüksek, koyu renk çukur kabul edilir. Bu, dokuların çoğunda işe yarayan bir varsayımdır, ölçüm değildir.
-- **Renk ile yükseklik her zaman uyuşmaz.** Açık renk harç, koyu lekeli taş ya da ahşaptaki koyu damarlar yanlış yükseklik verir. `--ters` yalnızca bütün görseli çevirebilir.
+- **Renk ile yükseklik her zaman uyuşmaz.** Açık renk harç, koyu lekeli taş ya da ahşaptaki koyu damarlar yanlış yükseklik verir. `--invert` yalnızca bütün görseli çevirebilir.
 - **Gömülü gölgeler** (fotoğraf çekilirken düşen sert gölgeler) çukur gibi algılanır. Aydınlatma temizleme yalnızca geniş ölçekli gradyanları siler, keskin gölgeleri silemez.
 - **Siluet düz kalır.** Normal ve parallax yalnızca ışığı değiştirir; geometri değişmediği için kenardan bakınca yüzey yine düzdür.
 - AO basit bir yaklaşımdır; ışın tabanlı gerçek ortam gölgesi hesaplamaz.
@@ -362,8 +376,6 @@ Unity ve Godot **OpenGL tarzı** (yeşil = yukarı) normal map bekler; varsayıl
 Final project for a Digital Image Analysis course. A Python tool that generates a **height map**, a **normal map** and an optional **ambient occlusion (AO)** map from a photo of a material such as stone, brick or wood. The outputs can be used directly in game engines such as Unity, Godot and Unreal.
 
 Every image processing step (grayscale conversion, histogram equalization, convolution, Gaussian blur, Sobel) is **written by hand with NumPy**; the main code does not use OpenCV, SciPy or scikit-image.
-
-> **Language note:** File and folder names are in English. The command-line options, the interface labels, console messages and the names and comments inside the code are in Turkish, because the project is presented in a Turkish-language course. The tables below give the English meaning of every option and tab.
 
 ## Contents
 
@@ -387,6 +399,7 @@ Every image processing step (grayscale conversion, histogram equalization, convo
 - **Ambient occlusion:** a simple occlusion map derived from the height map.
 - **Tileable mode:** no visible seam when the texture is repeated side by side.
 - **Tabbed desktop interface:** map generation, an image for every pipeline step, light preview, tiling check, tests and verification in one window.
+- **English / Turkish interface:** the interface language can be changed from the box at the top right of the window while the program is running.
 - **Light preview:** move the mouse to move the light and see what the normal map does to the texture; compares the plain texture with the mapped one side by side.
 - **Command-line tool:** generates the maps with a single command and can be used in scripts.
 - **Tests and OpenCV verification:** the hand-written operations are checked both by tests and by comparison against OpenCV.
@@ -406,7 +419,7 @@ To install and run without typing commands, double-click the `.bat` files in the
 | `test.bat` | Runs the tests and the OpenCV comparison and shows the results. The comparison is skipped if OpenCV is not installed. |
 | `uninstall.bat` | Undoes what `install.bat` did: deletes the virtual environment and Python's cache folders (`__pycache__`). Asks for confirmation first. It does not touch the project files, the examples, the maps you generated or the system Python. |
 
-The `.bat` files print their messages in Turkish. `install.bat` and `uninstall.bat` ask one yes/no question each: press **E** (evet) for yes, **H** (hayır) for no.
+The `.bat` files print their messages in English. `install.bat` and `uninstall.bat` ask one yes/no question each: press **Y** for yes, **N** for no.
 
 `run.bat` and `test.bat` use the virtual environment if it exists. Otherwise they try the system Python; if the required packages are missing there too, they tell you to run `install.bat` first.
 
@@ -423,7 +436,7 @@ On Linux and macOS, or if you prefer the command line, see [Manual installation]
 | **Python 3.9 or newer** | Yes | The language of the project (tested with 3.14) |
 | **NumPy** | Yes | All image processing computations |
 | **Pillow** | Yes | Reading and writing image files; showing images in the interface |
-| **pygame-ce** | Only for `--onizle` | The light preview window opened from the command line |
+| **pygame-ce** | Only for `--preview` | The light preview window opened from the command line |
 | **tkinter** | Only for the interface | The tabbed desktop interface. Ships with Python on Windows and macOS; on Linux install it with `sudo apt install python3-tk` |
 | **opencv-python** | No (optional) | Only the `verify_opencv.py` comparison; that step is skipped if it is not installed |
 
@@ -465,19 +478,27 @@ On Windows double-click `run.bat`, or from the command line:
 python -m texture_tool.gui
 ```
 
-When the window opens, the sample stone texture is loaded and processed automatically. To use your own image, press "Görsel seç…" (choose image), adjust the parameters, press "Haritaları üret" (generate maps), then write the outputs with "Klasöre kaydet…" (save to folder).
+When the window opens, the sample stone texture is loaded and processed automatically. To use your own image, press "Choose image…", adjust the parameters, press "Generate maps", then write the outputs with "Save to folder…".
+
+**Interface language.** The interface is available in English and Turkish. The language is chosen from the **Language / Dil** box in the top right corner of the window; the change is applied immediately and the loaded image, the generated maps, the parameters and the test and verification results are kept. At startup Turkish is selected if the system language is Turkish, otherwise English. To set the language from the command line:
+
+```bash
+python -m texture_tool.gui --lang en    # or: --lang tr
+```
+
+The interface texts of both languages are kept in `texture_tool/i18n.py`. Text that comes from the command line, such as the output of the tests, is shown in English in both languages.
 
 ![Pipeline steps tab](docs/gui_pipeline_steps.png)
 
-| Tab | Meaning | Contents |
-|---|---|---|
-| 1. Haritalar | Maps | Image selection, all parameters, generate, save to folder; original, height, normal and AO side by side |
-| 2. İşlem Adımları | Pipeline steps | An image for every intermediate step and why it is done: grayscale, lighting removal, histogram before and after equalization, scales, Sobel gx/gy, normal, AO |
-| 3. Işık Önizleme | Light preview | Move the light with the mouse; modes 1–4, 4 = plain texture next to the mapped one |
-| 4. Döşeme Kontrolü | Tiling check | Tiles the selected map 2x2, 3x3 or 4x4 to check for seams |
-| 5. Testler | Tests | Runs `test_operations.py` and shows the results in color |
-| 6. OpenCV Doğrulama | OpenCV verification | Accuracy and speed tables |
-| 7. Unity'de Kullanım | Using in Unity | Import steps for Unity, normal map direction, limitations |
+| Tab | Contents |
+|---|---|
+| 1. Maps | Image selection, all parameters, generate, save to folder; original, height, normal and AO side by side |
+| 2. Pipeline Steps | An image for every intermediate step and why it is done: grayscale, lighting removal, histogram before and after equalization, scales, Sobel gx/gy, normal, AO |
+| 3. Light Preview | Move the light with the mouse; modes 1–4, 4 = plain texture next to the mapped one |
+| 4. Tiling Check | Tiles the selected map 2x2, 3x3 or 4x4 to check for seams |
+| 5. Tests | Runs `test_operations.py` and shows the results in color |
+| 6. OpenCV Verification | Accuracy and speed tables |
+| 7. Using in Unity | Import steps for Unity, normal map direction, limitations |
 
 **Light preview tab.** As you move the mouse over the image, the light comes from the direction of the mouse. In comparison mode the left side shows the plain texture without maps, and the right side shows it lit with the normal map plus the AO derived from the height map, both under the same light:
 
@@ -492,19 +513,19 @@ The interface does no image processing of its own; it calls the same functions a
 python -m texture_tool examples/stone.png --tile --ao
 
 # With your own image (png, jpg ...)
-python -m texture_tool path/brick.jpg --cikti-klasoru output
+python -m texture_tool path/brick.jpg --output-dir output
 
 # Stronger relief
-python -m texture_tool input.png --siddet 3.0
+python -m texture_tool input.png --strength 3.0
 
 # Brick with light-colored mortar: invert the height so the mortar becomes the low part
-python -m texture_tool brick.jpg --ters
+python -m texture_tool brick.jpg --invert
 
 # For Unreal Engine (DirectX-style normal map)
-python -m texture_tool input.png --y-ters
+python -m texture_tool input.png --flip-y
 
 # Generate the maps, then open the pygame light preview window
-python -m texture_tool examples/stone.png --tile --onizle
+python -m texture_tool examples/stone.png --tile --preview
 
 # List all options
 python -m texture_tool -h
@@ -514,23 +535,23 @@ python -m texture_tool -h
 
 ### Options
 
-| Option | Meaning of the name | Default | Description |
-|---|---|---|---|
-| `girdi` | input | (required) | Input image |
-| `--cikti-klasoru` | output folder | `output` | Folder the outputs are written to; created if missing |
-| `--siddet` | strength | `2.0` | Normal map strength; larger values make slopes steeper |
-| `--ters` | invert | off | Inverts the height (light color = low) |
-| `--tile` | tile | off | Tileable mode: filters pad the edges with `wrap` (`reflect` when off) |
-| `--ao` | AO | off | Also generates the ambient occlusion map |
-| `--ao-sigma` | AO sigma | `8` | Blur width used for the neighborhood average in AO |
-| `--y-ters` | flip Y | off | Flips the green channel of the normal map (DirectX / Unreal) |
-| `--isik-temizle` / `--no-isik-temizle` | remove lighting | on | Removes the large-scale light and shadow gradient of the photo |
-| `--isik-sigma` | lighting sigma | longer side / 16 | Brightness changes larger than this scale are treated as lighting and removed |
-| `--sigmalar` | sigmas | `1 4 12` | Blur sigmas for multi-scale detail (fine, medium, coarse) |
-| `--agirliklar` | weights | `0.5 0.3 0.2` | Weight of each sigma; must have as many values as the sigmas |
-| `--onizle` | preview | off | Opens the pygame light preview window after saving the maps |
+| Option | Default | Description |
+|---|---|---|
+| `input` | (required) | Input image |
+| `--output-dir` | `output` | Folder the outputs are written to; created if missing |
+| `--strength` | `2.0` | Normal map strength; larger values make slopes steeper |
+| `--invert` | off | Inverts the height (light color = low) |
+| `--tile` | off | Tileable mode: filters pad the edges with `wrap` (`reflect` when off) |
+| `--ao` | off | Also generates the ambient occlusion map |
+| `--ao-sigma` | `8` | Blur width used for the neighborhood average in AO |
+| `--flip-y` | off | Flips the green channel of the normal map (DirectX / Unreal) |
+| `--remove-lighting` / `--no-remove-lighting` | on | Removes the large-scale light and shadow gradient of the photo |
+| `--lighting-sigma` | longer side / 16 | Brightness changes larger than this scale are treated as lighting and removed |
+| `--sigmas` | `1 4 12` | Blur sigmas for multi-scale detail (fine, medium, coarse) |
+| `--weights` | `0.5 0.3 0.2` | Weight of each sigma; must have as many values as the sigmas |
+| `--preview` | off | Opens the pygame light preview window after saving the maps |
 
-### pygame light preview (`--onizle`)
+### pygame light preview (`--preview`)
 
 The same view as the Light preview tab of the interface, in a separate window.
 
@@ -562,13 +583,13 @@ On Windows, `test.bat` runs the two steps below one after the other.
 python test_operations.py
 ```
 
-The last line should read `22/22 test geçti.` (22/22 tests passed). If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
+The last line should read `22/22 tests passed.` If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
 
 - The grayscale weights (pure red, green, blue)
 - That the fast convolution gives the same result as a simple double-loop reference that visits every pixel
 - That the Gaussian kernel sums to 1 and is symmetric; that the separable implementation matches the full 2D kernel
 - That Sobel gives the expected gradient on vertical and horizontal edges
-- That the normal map is (128, 128, 255) everywhere on a flat surface; that it tilts the right way on a slope; the `--y-ters` behavior
+- That the normal map is (128, 128, 255) everywhere on a flat surface; that it tilts the right way on a slope; the `--flip-y` behavior
 - That edges are continuous in tile mode
 - That histogram equalization spreads the values over 0–255
 - That lighting removal removes a light gradient and that AO darkens pits
@@ -632,7 +653,7 @@ The tool assumes that "light is high, dark is low", turns the brightness of the 
 
 **Tile mode.** With `wrap` padding, a kernel that runs past the right edge looks at the pixels on the left. The texture is processed as a ring, so no seam appears when it is repeated. The tests verify this with the equality "shift then process = process then shift".
 
-Every function in the code starts with a short comment that says what it does and why (in Turkish).
+Every function in the code starts with a short comment that says what it does and why.
 
 ## What was used and why
 
@@ -641,7 +662,7 @@ Every function in the code starts with a short comment that says what it does an
 | **Python 3** | The language of the project | The language of the course; array operations are short and readable with NumPy |
 | **NumPy** | All image processing and lighting computations | An image is an array of numbers; NumPy operates on whole arrays at once without writing pixel loops |
 | **Pillow** | Reading and writing image files; passing images to the interface window | To open and save PNG/JPG; not used in the image processing algorithms |
-| **pygame-ce** | The light preview window opened with `--onizle` | To draw an image that is recomputed every frame quickly. The community edition was used because classic `pygame` has no ready-made package for recent Python versions |
+| **pygame-ce** | The light preview window opened with `--preview` | To draw an image that is recomputed every frame quickly. The community edition was used because classic `pygame` has no ready-made package for recent Python versions |
 | **tkinter** (ships with Python) | The tabbed desktop interface | Needs no extra installation; tabs, tables and file dialogs are built in |
 | **argparse** (ships with Python) | Command-line options | Needs no extra installation and generates the `-h` help itself |
 | **threading, queue** (ship with Python) | Running long work in the background in the interface | So the window does not freeze while maps are generated or tests run |
@@ -656,7 +677,7 @@ Every function in the code starts with a short comment that says what it does an
 - **One implementation of the computations:** The command line and the interface call the same functions; the interface only displays results.
 - **Y axis up:** In Sobel, gy is computed as "top − bottom", because in the OpenGL-style normal maps expected by Unity and Godot the green channel points up.
 - **Edge padding:** `reflect` normally, `wrap` in tile mode.
-- **Naming:** File and folder names are in English. Function and variable names, comments, command-line options and interface texts are in Turkish, because the project is presented in a Turkish-language course.
+- **Language:** All of the code is in English: file names, function and variable names, comments, command-line options and every message printed to the console. Turkish text exists only in `i18n.py`, as translation data for the interface, which can be switched between English and Turkish while it is running.
 
 ## Project structure
 
@@ -677,6 +698,7 @@ doku-araci/
     │   ├── maps.py                Height map, normal map, ambient occlusion
     │   ├── preview.py             Lambert lighting computations and the pygame preview window
     │   ├── gui.py                 Tabbed desktop interface (tkinter)
+    │   ├── i18n.py                Interface texts (English and Turkish)
     │   └── __main__.py            Command-line interface
     └── examples/
         ├── generate_sample_texture.py   Script that generates the synthetic stone texture
@@ -696,12 +718,12 @@ doku-araci/
    - Occlusion → `_ao.png`
 5. If the texture will repeat, run the tool in tile mode and increase Tiling in the material.
 
-Unity and Godot expect **OpenGL-style** (green = up) normal maps; the default output is correct. **Unreal Engine** expects DirectX style, so use `--y-ters` (the "Y ters" option in the interface).
+Unity and Godot expect **OpenGL-style** (green = up) normal maps; the default output is correct. **Unreal Engine** expects DirectX style, so use `--flip-y` (the "Flip Y (DirectX / Unreal)" option in the interface).
 
 ## Limitations
 
 - **A single photo does not give real depth.** The tool interprets brightness as height: light is taken as high, dark as low. This is an assumption that works for most textures, not a measurement.
-- **Color and height do not always agree.** Light-colored mortar, a stone with dark stains or the dark grain of wood give the wrong height. `--ters` can only invert the whole image.
+- **Color and height do not always agree.** Light-colored mortar, a stone with dark stains or the dark grain of wood give the wrong height. `--invert` can only invert the whole image.
 - **Baked-in shadows** (hard shadows that fell when the photo was taken) are read as pits. Lighting removal only removes large-scale gradients, not sharp shadows.
 - **The silhouette stays flat.** Normal and parallax mapping only change the lighting; the geometry does not change, so the surface is still flat when viewed from the side.
 - AO is a simple approximation; it does not compute real ray-based ambient occlusion.
