@@ -143,7 +143,7 @@ Aşağıdaki ekran görüntüleri İngilizce arayüzden alınmıştır; tabloda 
 
 ![Işık Önizleme sekmesi](docs/gui_light_preview.png)
 
-Arayüzde görüntü işleme yapılmaz; komut satırıyla aynı fonksiyonları çağırır ve sonuçları gösterir. Uzun süren işler arka planda çalıştığı için pencere donmaz.
+Arayüzde görüntü işleme yapılmaz; komut satırıyla aynı fonksiyonları çağırır ve sonuçları gösterir. Uzun süren işler arka planda çalıştığı için pencere donmaz. Haritalar üretilirken pencerenin ortasında bir kutu çıkar; yüzdeyi ve o an çalışan adımı (ör. "Aydınlatma temizleniyor") gösterir ve haritalar hazır olunca kaybolur. Yüzde, adımların tahmini maliyetine göre hesaplanır: sürenin büyük kısmı Gaussian bulanıklaştırmalarında geçtiği için her bulanıklaştırma çekirdek boyuyla orantılı ağırlık alır ve uzun bir bulanıklaştırma sürerken de yüzde artmaya devam eder.
 
 ## Komut satırıyla kullanım
 
@@ -222,7 +222,7 @@ Windows'ta `test.bat` aşağıdaki iki adımı art arda çalıştırır.
 python test_operations.py
 ```
 
-Sonunda `22/22 tests passed.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
+Sonunda `23/23 tests passed.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
 
 - Gri tonlama ağırlıkları (saf kırmızı, yeşil, mavi)
 - Hızlı konvolüsyonun, piksel piksel gezen çift döngülü basit bir referansla aynı sonucu vermesi
@@ -233,6 +233,7 @@ Sonunda `22/22 tests passed.` yazmalıdır. pytest kuruluysa `python -m pytest t
 - Histogram eşitlemenin değerleri 0–255'e yayması
 - Aydınlatma temizlemenin ışık gradyanını silmesi, AO'nun çukurları karartması
 - Önizlemedeki Lambert aydınlatması ve karşılaştırma hesabı
+- Arayüzün ilerleme bildirimlerinin sonucu değiştirmemesi ve yüzdenin yalnızca artması
 - 1024x1024 bir görselin kabul edilebilir sürede işlenmesi
 
 ### OpenCV ile doğrulama
@@ -504,7 +505,7 @@ The interface texts of both languages are kept in `texture_tool/i18n.py`. Text t
 
 ![Light preview tab](docs/gui_light_preview.png)
 
-The interface does no image processing of its own; it calls the same functions as the command line and displays the results. Long-running work runs in the background, so the window does not freeze.
+The interface does no image processing of its own; it calls the same functions as the command line and displays the results. Long-running work runs in the background, so the window does not freeze. While the maps are generated, a box in the middle of the window shows the percentage and the step that is running (e.g. "Removing lighting"), and disappears when the maps are ready. The percentage is based on the estimated cost of each step: most of the time is spent in Gaussian blurs, so each blur is weighted by its kernel size, and the percentage keeps rising while a long blur is running.
 
 ## Using the command line
 
@@ -583,7 +584,7 @@ On Windows, `test.bat` runs the two steps below one after the other.
 python test_operations.py
 ```
 
-The last line should read `22/22 tests passed.` If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
+The last line should read `23/23 tests passed.` If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
 
 - The grayscale weights (pure red, green, blue)
 - That the fast convolution gives the same result as a simple double-loop reference that visits every pixel
@@ -594,6 +595,7 @@ The last line should read `22/22 tests passed.` If pytest is installed, `python 
 - That histogram equalization spreads the values over 0–255
 - That lighting removal removes a light gradient and that AO darkens pits
 - The Lambert lighting and the comparison computation of the preview
+- That the progress reports used by the interface do not change the result and only grow
 - That a 1024x1024 image is processed in acceptable time
 
 ### Verification against OpenCV

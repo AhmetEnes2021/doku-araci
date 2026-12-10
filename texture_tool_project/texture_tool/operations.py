@@ -77,7 +77,7 @@ def pad_edges(image, pad_y, pad_x, tile=False):
     return np.pad(image, ((pad_y, pad_y), (pad_x, pad_x)), mode=mode)
 
 
-def convolve(image, kernel, tile=False):
+def convolve(image, kernel, tile=False, progress=None):
     """2D convolution computed as a "sum of shifted arrays".
 
     Instead of visiting pixels one by one, for every kernel cell a shifted copy
@@ -90,6 +90,10 @@ def convolve(image, kernel, tile=False):
     OpenCV filter2D works the same way). It makes no difference for the
     symmetric Gaussian and box kernels; the Sobel kernels are written for this
     definition.
+
+    progress: optional function called with the finished fraction (0-1) after
+    every kernel cell; used by the interface to show a percentage. It does not
+    change the result.
     """
     image = np.asarray(image, dtype=np.float64)
     kernel = np.asarray(kernel, dtype=np.float64)
@@ -105,6 +109,8 @@ def convolve(image, kernel, tile=False):
             weight = kernel[i, j]
             if weight != 0.0:              # a zero-weight cell contributes nothing, skip it
                 result += weight * padded[i:i + h, j:j + w]
+            if progress is not None:
+                progress((i * kw + j + 1) / (kh * kw))
     return result
 
 
@@ -131,32 +137,40 @@ def gaussian_kernel_2d(sigma):
     return np.outer(g, g)
 
 
-def gaussian_blur(image, sigma, tile=False):
+def gaussian_blur(image, sigma, tile=False, progress=None):
     """Blur an image with a Gaussian.
 
     The 2D Gaussian is a "separable" kernel: applying the 1D kernel to the rows
     (1 x k) and then to the columns (k x 1) gives the same result as the k x k
     kernel with 2*k operations instead of k*k. For a large sigma this is a huge
     speed difference.
+
+    progress: optional function called with the finished fraction (0-1); the
+    row pass is the first half, the column pass the second half.
     """
     image = np.asarray(image, dtype=np.float64)
     if sigma <= 0:
+        if progress is not None:
+            progress(1.0)
         return image.copy()
     g = gaussian_kernel_1d(sigma)
-    horizontal = convolve(image, g[np.newaxis, :], tile)    # 1 x k
-    return convolve(horizontal, g[:, np.newaxis], tile)     # k x 1
+    first = second = None
+    if progress is not None:
+        first, second = (lambda f: progress(0.5 * f)), (lambda f: progress(0.5 + 0.5 * f))
+    horizontal = convolve(image, g[np.newaxis, :], tile, first)    # 1 x k
+    return convolve(horizontal, g[:, np.newaxis], tile, second)    # k x 1
 
 
-def high_pass(image, sigma, tile=False):
+def high_pass(image, sigma, tile=False, progress=None):
     """Remove large-scale brightness changes (lighting, shadow gradient) and
     keep the small-scale texture.
 
     The wide blur is the "slowly varying light". Subtracting it from the image
     leaves the texture; the original mean is then added back to re-center the
-    values.
+    values. (progress: see gaussian_blur.)
     """
     image = np.asarray(image, dtype=np.float64)
-    return image - gaussian_blur(image, sigma, tile) + image.mean()
+    return image - gaussian_blur(image, sigma, tile, progress) + image.mean()
 
 
 # --------------------------------------------------------------------------

@@ -9,8 +9,8 @@ import time
 
 import numpy as np
 
-from texture_tool.maps import (ambient_occlusion, height_map, normal_map,
-                               normal_vectors)
+from texture_tool.maps import (ambient_occlusion, height_map, height_map_steps,
+                               normal_map, normal_vectors)
 from texture_tool.operations import (convolve, equalize_histogram,
                                      gaussian_blur, gaussian_kernel_1d,
                                      gaussian_kernel_2d, sobel, to_grayscale)
@@ -221,6 +221,25 @@ def test_ao_darkens_pits():
     ao = ambient_occlusion(h, sigma=4.0)
     assert ao[15, 15] < 0.2 and np.isclose(ao[0, 0], 1.0)
     assert np.allclose(ambient_occlusion(np.full((8, 8), 0.5)), 1.0)   # flat: no occlusion
+
+
+# ------------------------------------------------------------ progress report
+
+def test_progress_reports_do_not_change_result():
+    """The interface follows the computation through optional progress
+    functions. They must not change any result, and the reported fractions
+    must only grow and end at 1."""
+    g = RNG.random((40, 40))
+    fractions = []
+    assert np.array_equal(gaussian_blur(g, 3.0, progress=fractions.append), gaussian_blur(g, 3.0))
+    assert fractions == sorted(fractions) and fractions[-1] == 1.0
+    rgb = (RNG.random((32, 32, 3)) * 255).astype(np.uint8)
+    steps = []
+    h = height_map_steps(rgb, progress=lambda step, f: steps.append((step, f)))["height"]
+    assert np.array_equal(h, height_map(rgb))
+    finished = [step for step, f in steps if f == 1.0]
+    assert finished == ["gray", "lighting_removed", "equalized", "scale", "scale", "scale"]
+    assert all(0.0 <= f <= 1.0 for _, f in steps)
 
 
 # ------------------------------------------------------- preview computations
