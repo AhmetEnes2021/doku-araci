@@ -89,6 +89,17 @@ def test_separable_gaussian_matches_2d():
     assert np.allclose(gaussian_blur(g, sigma), convolve(g, gaussian_kernel_2d(sigma)))
 
 
+def test_fft_gaussian_matches_direct():
+    """A large sigma goes through the FFT; the result must equal the plain
+    shifted-array convolution, also in tile (wrap) mode."""
+    g = RNG.random((60, 45)) * 255
+    sigma = 8.0                                  # kernel length 49 -> FFT path
+    k = gaussian_kernel_1d(sigma)
+    for tile in (False, True):
+        direct = convolve(convolve(g, k[np.newaxis, :], tile), k[:, np.newaxis], tile)
+        assert np.abs(gaussian_blur(g, sigma, tile) - direct).max() < 1e-9
+
+
 # ---------------------------------------------------------------------- Sobel
 
 def test_sobel_vertical_edge():

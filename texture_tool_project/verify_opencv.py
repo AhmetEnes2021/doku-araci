@@ -184,9 +184,10 @@ def main():
     print(f"{'Size':<11}{'Operation':<26}{'Our code':>11}{'OpenCV':>10}{'Ratio':>9}")
     print("-" * 67)
     for size, name, t_ours, t_ocv, ratio in speed_table():
-        print(f"{size:<11}{name:<26}{t_ours:>9.1f} ms{t_ocv:>7.1f} ms{ratio:>8.0f}x")
-    print("\nRatio = our time / OpenCV time. OpenCV is written in C++ and optimized with")
-    print("SIMD; our code is readable NumPy. Same results, different speed.")
+        print(f"{size:<11}{name:<26}{t_ours:>9.1f} ms{t_ocv:>7.1f} ms{ratio:>8.2f}x")
+    print("\nRatio = our time / OpenCV time (below 1 = ours is faster). OpenCV is C++")
+    print("with SIMD; our code is NumPy. For a large sigma our blur uses the FFT, whose")
+    print("cost does not grow with the kernel, so there it beats OpenCV's direct sum.")
     return 1 if failed else 0
 
 

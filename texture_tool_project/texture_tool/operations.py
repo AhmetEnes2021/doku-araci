@@ -26,10 +26,19 @@ def to_grayscale(rgb):
     return 0.299 * r + 0.587 * g + 0.114 * b
 
 
+def _gray_levels(gray):
+    """Round brightness values to whole levels 0-255 (as uint8, so that the
+    later counting and table lookup work on 1-byte values). A uint8 image is
+    already in this form and is used as it is, without rounding."""
+    gray = np.asarray(gray)
+    if gray.dtype == np.uint8:
+        return gray
+    return np.clip(np.round(gray), 0, 255).astype(np.uint8)
+
+
 def histogram(gray):
     """Count how many pixels have each brightness value from 0 to 255."""
-    values = np.clip(np.round(gray), 0, 255).astype(np.int64)
-    return np.bincount(values.ravel(), minlength=256)
+    return np.bincount(_gray_levels(gray).ravel(), minlength=256)
 
 
 def equalize_histogram(gray):
@@ -39,8 +48,8 @@ def equalize_histogram(gray):
     Method: the cumulative histogram (CDF) is used as a lookup table.
     new_value = (cdf[v] - cdf_min) / (total - cdf_min) * 255
     """
-    values = np.clip(np.round(gray), 0, 255).astype(np.int64)
-    cdf = np.cumsum(histogram(values))
+    values = _gray_levels(gray)            # rounded only once
+    cdf = np.cumsum(np.bincount(values.ravel(), minlength=256))
     cdf_min = cdf[cdf > 0][0]              # cumulative count of the first non-empty bin
     total = values.size
     if total == cdf_min:                   # every pixel is the same: nothing to equalize
@@ -104,14 +113,111 @@ def convolve(image, kernel, tile=False, progress=None):
     h, w = image.shape
     padded = pad_edges(image, kh // 2, kw // 2, tile)
     result = np.zeros((h, w), dtype=np.float64)
+    term = np.empty((h, w), dtype=np.float64)     # reused for every cell (no new array per step)
     for i in range(kh):
         for j in range(kw):
             weight = kernel[i, j]
             if weight != 0.0:              # a zero-weight cell contributes nothing, skip it
-                result += weight * padded[i:i + h, j:j + w]
+                np.multiply(padded[i:i + h, j:j + w], weight, out=term)
+                result += term
             if progress is not None:
                 progress((i * kw + j + 1) / (kh * kw))
     return result
+
+
+# --------------------------------------------------------------------------
+# 1D filtering along one axis (used by the Gaussian blur)
+# --------------------------------------------------------------------------
+
+# Below this kernel length the direct sum is used, from it on the FFT. Measured
+# on a 1024x1024 image: around this length both take about the same time
+# (the FFT is faster along rows, the direct sum along columns).
+FFT_MIN_KERNEL = 31
+
+
+def _pad_axis(image, radius, axis, tile):
+    """Pad only along one axis (axis=1: left/right, axis=0: top/bottom)."""
+    return pad_edges(image, radius if axis == 0 else 0, radius if axis == 1 else 0, tile)
+
+
+def _shifted(padded, start, length, axis):
+    """The window padded[start : start+length] along the given axis."""
+    return padded[:, start:start + length] if axis == 1 else padded[start:start + length, :]
+
+
+def _filter_symmetric_direct(image, g, axis, tile, progress):
+    """1D filtering with a symmetric kernel (g[r-d] == g[r+d]) as a sum of
+    shifted arrays. The two cells at the same distance d from the center have
+    the same weight, so their pixels are first added and multiplied only once:
+        result = g[r] * center + sum_d g[r-d] * (left_d + right_d)
+    This halves the number of multiplications."""
+    r = len(g) // 2
+    n = image.shape[axis]
+    padded = _pad_axis(image, r, axis, tile)
+    result = _shifted(padded, r, n, axis) * g[r]
+    pair = np.empty_like(result)
+    for d in range(1, r + 1):
+        np.add(_shifted(padded, r - d, n, axis), _shifted(padded, r + d, n, axis), out=pair)
+        pair *= g[r - d]
+        result += pair
+        if progress is not None:
+            progress(d / r)
+    return result
+
+
+def _fast_fft_length(n):
+    """The smallest length >= n whose only prime factors are 2, 3 and 5; the
+    FFT is much faster for such lengths than for, e.g., a prime length."""
+    best = 1 << max(0, int(n - 1).bit_length())   # power of two: always valid
+    p5 = 1
+    while p5 < best:
+        p35 = p5
+        while p35 < best:
+            m = p35
+            while m < n:
+                m *= 2
+            best = min(best, m)
+            p35 *= 3
+        p5 *= 5
+    return best
+
+
+def _filter_fft(image, g, axis, tile, progress):
+    """1D filtering through the Fourier transform (convolution theorem):
+    convolution in the image becomes element-wise multiplication of the
+    spectra. Its cost hardly depends on the kernel length, so it is much faster
+    than the direct sum for a wide kernel (large sigma).
+
+    The padded rows are transformed with a length L >= padded length, so the
+    circular wrap-around of the FFT only touches the discarded border and the
+    kept part is exactly the ordinary (linear) convolution. The kernel is
+    symmetric, so convolution and correlation are the same here."""
+    r = len(g) // 2
+    n = image.shape[axis]
+    padded = _pad_axis(image, r, axis, tile)
+    length = _fast_fft_length(padded.shape[axis])
+    spectrum = np.fft.rfft(padded, length, axis=axis)
+    if progress is not None:
+        progress(0.5)
+    kernel_spectrum = np.fft.rfft(g, length)
+    if axis == 0:
+        kernel_spectrum = kernel_spectrum[:, np.newaxis]
+    spectrum *= kernel_spectrum
+    full = np.fft.irfft(spectrum, length, axis=axis)
+    # output pixel x is at index x + 2r of the full convolution
+    result = np.ascontiguousarray(_shifted(full, 2 * r, n, axis))
+    if progress is not None:
+        progress(1.0)
+    return result
+
+
+def filter_symmetric_1d(image, g, axis, tile=False, progress=None):
+    """Filter an image along one axis with a symmetric 1D kernel, choosing the
+    faster method: the direct sum for a short kernel, the FFT for a long one.
+    Both give the same result (difference ~1e-13)."""
+    if len(g) >= FFT_MIN_KERNEL:
+        return _filter_fft(image, g, axis, tile, progress)
+    return _filter_symmetric_direct(image, g, axis, tile, progress)
 
 
 # --------------------------------------------------------------------------
@@ -157,8 +263,8 @@ def gaussian_blur(image, sigma, tile=False, progress=None):
     first = second = None
     if progress is not None:
         first, second = (lambda f: progress(0.5 * f)), (lambda f: progress(0.5 + 0.5 * f))
-    horizontal = convolve(image, g[np.newaxis, :], tile, first)    # 1 x k
-    return convolve(horizontal, g[:, np.newaxis], tile, second)    # k x 1
+    horizontal = filter_symmetric_1d(image, g, 1, tile, first)       # rows (1 x k)
+    return filter_symmetric_1d(horizontal, g, 0, tile, second)       # columns (k x 1)
 
 
 def high_pass(image, sigma, tile=False, progress=None):
@@ -196,5 +302,23 @@ def sobel(image, tile=False):
     The Sobel kernel combines a difference (derivative) with a small smoothing
     (1-2-1) in the perpendicular direction, so it is more robust to noise than
     a plain difference.
+
+    Both kernels are separable: SOBEL_X = [1, 2, 1] (column) x [-1, 0, 1] (row)
+    and SOBEL_Y = [1, 0, -1] (column) x [1, 2, 1] (row). So instead of 9
+    multiplications per pixel and kernel, it is computed as one smoothing and
+    one difference, from a single padded copy. The result is exactly the same
+    as convolve(image, SOBEL_X / SOBEL_Y).
     """
-    return convolve(image, SOBEL_X, tile), convolve(image, SOBEL_Y, tile)
+    image = np.asarray(image, dtype=np.float64)
+    h, w = image.shape
+    p = pad_edges(image, 1, 1, tile)
+    top, middle, bottom = p[0:h], p[1:h + 1], p[2:h + 2]          # rows above / at / below
+
+    smooth_vertical = top + bottom                                 # [1, 2, 1] down the column
+    smooth_vertical += 2.0 * middle
+    gx = smooth_vertical[:, 2:] - smooth_vertical[:, :w]           # right - left
+
+    difference_vertical = top - bottom                             # [1, 0, -1]: top - bottom
+    gy = difference_vertical[:, :w] + difference_vertical[:, 2:]   # [1, 2, 1] along the row
+    gy += 2.0 * difference_vertical[:, 1:w + 1]
+    return gx, gy

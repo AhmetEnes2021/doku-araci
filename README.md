@@ -143,7 +143,7 @@ Aşağıdaki ekran görüntüleri İngilizce arayüzden alınmıştır; tabloda 
 
 ![Işık Önizleme sekmesi](docs/gui_light_preview.png)
 
-Arayüzde görüntü işleme yapılmaz; komut satırıyla aynı fonksiyonları çağırır ve sonuçları gösterir. Uzun süren işler arka planda çalıştığı için pencere donmaz. Haritalar üretilirken pencerenin ortasında bir kutu çıkar; yüzdeyi ve o an çalışan adımı (ör. "Aydınlatma temizleniyor") gösterir ve haritalar hazır olunca kaybolur. Yüzde, adımların tahmini maliyetine göre hesaplanır: sürenin büyük kısmı Gaussian bulanıklaştırmalarında geçtiği için her bulanıklaştırma çekirdek boyuyla orantılı ağırlık alır ve uzun bir bulanıklaştırma sürerken de yüzde artmaya devam eder.
+Arayüzde görüntü işleme yapılmaz; komut satırıyla aynı fonksiyonları çağırır ve sonuçları gösterir. Uzun süren işler arka planda çalıştığı için pencere donmaz. Haritalar üretilirken pencerenin ortasında bir kutu çıkar; yüzdeyi ve o an çalışan adımı (ör. "Aydınlatma temizleniyor") gösterir ve haritalar hazır olunca kaybolur. Yüzde, adımların tahmini maliyetine göre hesaplanır: sürenin büyük kısmı Gaussian bulanıklaştırmalarında geçtiği için her bulanıklaştırma kullanılan yönteme göre (kısa çekirdekte çekirdek boyuyla orantılı, FFT'de sabit) ağırlık alır ve uzun bir bulanıklaştırma sürerken de yüzde artmaya devam eder.
 
 ## Komut satırıyla kullanım
 
@@ -222,11 +222,12 @@ Windows'ta `test.bat` aşağıdaki iki adımı art arda çalıştırır.
 python test_operations.py
 ```
 
-Sonunda `23/23 tests passed.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
+Sonunda `24/24 tests passed.` yazmalıdır. pytest kuruluysa `python -m pytest test_operations.py` de çalışır. Testler kamera ya da gerçek fotoğraf gerektirmez. Kontrol ettikleri:
 
 - Gri tonlama ağırlıkları (saf kırmızı, yeşil, mavi)
 - Hızlı konvolüsyonun, piksel piksel gezen çift döngülü basit bir referansla aynı sonucu vermesi
 - Gaussian çekirdeğinin toplamının 1 ve simetrik olması; ayrılabilir uygulamanın tam 2D çekirdekle aynı sonucu vermesi
+- Büyük sigma için kullanılan FFT yolunun, normal ve tile modunda doğrudan konvolüsyonla aynı sonucu vermesi
 - Sobel'in dikey ve yatay kenarlarda beklenen gradyanı vermesi
 - Düz yüzeyde normal map'in her yerde (128, 128, 255) olması; eğimli yüzeyde doğru yöne eğilmesi; `--flip-y` davranışı
 - Tile modunda kenarların sürekli olması
@@ -264,14 +265,16 @@ Hız karşılaştırması (aynı makine, en iyi 3 ölçüm; başka bir bilgisaya
 
 | Boyut | İşlem | Bu proje | OpenCV | Oran |
 |---|---|---|---|---|
-| 512×512 | Gaussian σ=4 | 39 ms | 3.5 ms | 11x |
-| 512×512 | Sobel | 11 ms | 1.3 ms | 8x |
-| 1024×1024 | Gaussian σ=4 | 161 ms | 13 ms | 12x |
-| 1024×1024 | Gaussian σ=64 (aydınlatma temizleme) | 3.9 sn | 0.49 sn | 8x |
-| 1024×1024 | Sobel | 80 ms | 12 ms | 7x |
-| 1024×1024 | Histogram eşitleme | 17 ms | 0.7 ms | 24x |
+| 512×512 | Gaussian σ=4 | 12 ms | 3.2 ms | 3.7x |
+| 512×512 | Gaussian σ=32 | 14 ms | 27 ms | 0.52x |
+| 512×512 | Sobel | 3.9 ms | 1.3 ms | 3.1x |
+| 512×512 | Histogram eşitleme | 1.5 ms | 0.1 ms | 13x |
+| 1024×1024 | Gaussian σ=4 | 47 ms | 12 ms | 3.9x |
+| 1024×1024 | Gaussian σ=64 (aydınlatma temizleme) | 65 ms | 259 ms | 0.25x |
+| 1024×1024 | Sobel | 15 ms | 4.7 ms | 3.1x |
+| 1024×1024 | Histogram eşitleme | 5.7 ms | 0.7 ms | 8.7x |
 
-Sonuçlar aynı, hız farklıdır. OpenCV C++ ile yazılmış ve SIMD işlemci komutlarıyla optimize edilmiştir; bu proje okunaklı NumPy kodudur.
+Oran = bu projenin süresi / OpenCV süresi; 1'in altı bu projenin daha hızlı olduğu anlamına gelir. Sonuçlar aynıdır. OpenCV C++ ile yazılmış ve SIMD işlemci komutlarıyla optimize edilmiştir; bu proje NumPy kodudur. Büyük sigmada bu proje FFT kullandığı için (maliyeti çekirdek boyuyla büyümez) OpenCV'nin doğrudan toplamından daha hızlıdır. Küçük sigma, Sobel ve histogramda kalan fark NumPy'ın kendi sınırıdır (örneğin yalnızca `np.bincount` 2.5 ms sürer); bunu kapatmak C/SIMD kodu gerektirir. Hızlandırmaların açıklaması için aşağıdaki "Konvolüsyon nasıl hızlı?" bölümüne bakın.
 
 ## Nasıl çalışır
 
@@ -287,7 +290,12 @@ Araç, "açık renk yüksek, koyu renk çukurdur" varsayımıyla fotoğrafın pa
 
 **Işık önizlemesi nasıl hesaplanır?** Her piksel için Lambert aydınlatması uygulanır: `parlaklık = max(0, n · L)`. Burada `n` normal map'ten okunan yüzey normali, `L` fare konumundan hesaplanan ışık yönüdür. Hesap tüm pikseller için tek bir NumPy işlemiyle yapılır.
 
-**Konvolüsyon nasıl hızlı?** Pikseller tek tek gezilmez. Çekirdeğin her hücresi için görselin kaydırılmış bir kopyası o hücrenin ağırlığıyla çarpılıp toplanır. Böylece döngü yalnızca çekirdek hücreleri üzerinde döner (3×3 için 9 tur) ve her tur tek bir NumPy işlemidir. Gaussian ayrılabilir bir çekirdek olduğu için önce satırlara, sonra sütunlara 1D olarak uygulanır (k² yerine 2k işlem).
+**Konvolüsyon nasıl hızlı?** Pikseller tek tek gezilmez. Çekirdeğin her hücresi için görselin kaydırılmış bir kopyası o hücrenin ağırlığıyla çarpılıp toplanır. Böylece döngü yalnızca çekirdek hücreleri üzerinde döner (3×3 için 9 tur) ve her tur tek bir NumPy işlemidir. Gaussian ayrılabilir bir çekirdek olduğu için önce satırlara, sonra sütunlara 1D olarak uygulanır (k² yerine 2k işlem). Bunun üzerine şu hızlandırmalar yapılmıştır (hepsi elle yazılmış NumPy; sonuç değişmez, fark ~1e-13):
+
+- **Simetrik çift toplama:** Gaussian çekirdeği simetriktir; merkeze aynı uzaklıktaki iki hücrenin ağırlığı eşittir. Bu iki kaydırılmış kopya önce toplanır, sonra tek kez çarpılır; çarpma sayısı yarıya iner. Ara sonuçlar için her adımda yeni dizi açılmaz, aynı tampon kullanılır.
+- **Uzun çekirdekte FFT:** Çekirdek uzunluğu 31 ve üzerindeyse (yaklaşık σ ≥ 5) 1D konvolüsyon `np.fft` ile yapılır: konvolüsyon teoremine göre görüntüde konvolüsyon, frekans uzayında eleman eleman çarpmadır. Maliyeti çekirdek boyuna neredeyse bağlı değildir; aydınlatma temizlemedeki σ=64 bulanıklaştırma ~2 sn'den ~65 ms'ye iner. FFT dairesel çalıştığı için dolgulu satır en az kendi uzunluğunda bir FFT boyuyla dönüştürülür; böylece sarma etkisi yalnızca atılan kenara düşer ve tutulan kısım normal konvolüsyonla birebir aynıdır (tile modu dahil). FFT boyu, asal çarpanları yalnızca 2, 3 ve 5 olan en küçük uzunluk seçilir, çünkü FFT bu uzunluklarda en hızlıdır.
+- **Ayrılabilir Sobel:** `SOBEL_X = [1, 2, 1]ᵀ × [−1, 0, 1]`, `SOBEL_Y = [1, 0, −1]ᵀ × [1, 2, 1]`. Her türev bir yumuşatma ve bir fark olarak, tek bir dolgulu kopyadan hesaplanır.
+- **Histogram:** Değerler yalnızca bir kez yuvarlanır; girdi zaten uint8 ise doğrudan kullanılır.
 
 **Konvolüsyon tanımı.** Kodda çekirdek ters çevrilmez; matematikte buna korelasyon denir ve OpenCV `filter2D` de aynı şekilde çalışır. Gaussian ve kutu çekirdekleri simetrik olduğu için sonuç değişmez. Sobel çekirdekleri bu tanıma göre `gx = sağ − sol` ve `gy = üst − alt` verecek şekilde yazılmıştır.
 
@@ -505,7 +513,7 @@ The interface texts of both languages are kept in `texture_tool/i18n.py`. Text t
 
 ![Light preview tab](docs/gui_light_preview.png)
 
-The interface does no image processing of its own; it calls the same functions as the command line and displays the results. Long-running work runs in the background, so the window does not freeze. While the maps are generated, a box in the middle of the window shows the percentage and the step that is running (e.g. "Removing lighting"), and disappears when the maps are ready. The percentage is based on the estimated cost of each step: most of the time is spent in Gaussian blurs, so each blur is weighted by its kernel size, and the percentage keeps rising while a long blur is running.
+The interface does no image processing of its own; it calls the same functions as the command line and displays the results. Long-running work runs in the background, so the window does not freeze. While the maps are generated, a box in the middle of the window shows the percentage and the step that is running (e.g. "Removing lighting"), and disappears when the maps are ready. The percentage is based on the estimated cost of each step: most of the time is spent in Gaussian blurs, so each blur is weighted by the method it uses (in proportion to the kernel size for a short kernel, a fixed amount for the FFT), and the percentage keeps rising while a long blur is running.
 
 ## Using the command line
 
@@ -584,11 +592,12 @@ On Windows, `test.bat` runs the two steps below one after the other.
 python test_operations.py
 ```
 
-The last line should read `23/23 tests passed.` If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
+The last line should read `24/24 tests passed.` If pytest is installed, `python -m pytest test_operations.py` works too. The tests need no camera and no real photo. They check:
 
 - The grayscale weights (pure red, green, blue)
 - That the fast convolution gives the same result as a simple double-loop reference that visits every pixel
 - That the Gaussian kernel sums to 1 and is symmetric; that the separable implementation matches the full 2D kernel
+- That the FFT path used for a large sigma gives the same result as the direct convolution, in normal and tile mode
 - That Sobel gives the expected gradient on vertical and horizontal edges
 - That the normal map is (128, 128, 255) everywhere on a flat surface; that it tilts the right way on a slope; the `--flip-y` behavior
 - That edges are continuous in tile mode
@@ -626,14 +635,16 @@ Speed comparison (same machine, best of 3 runs; times will differ on another com
 
 | Size | Operation | This project | OpenCV | Ratio |
 |---|---|---|---|---|
-| 512×512 | Gaussian σ=4 | 39 ms | 3.5 ms | 11x |
-| 512×512 | Sobel | 11 ms | 1.3 ms | 8x |
-| 1024×1024 | Gaussian σ=4 | 161 ms | 13 ms | 12x |
-| 1024×1024 | Gaussian σ=64 (lighting removal) | 3.9 s | 0.49 s | 8x |
-| 1024×1024 | Sobel | 80 ms | 12 ms | 7x |
-| 1024×1024 | Histogram equalization | 17 ms | 0.7 ms | 24x |
+| 512×512 | Gaussian σ=4 | 12 ms | 3.2 ms | 3.7x |
+| 512×512 | Gaussian σ=32 | 14 ms | 27 ms | 0.52x |
+| 512×512 | Sobel | 3.9 ms | 1.3 ms | 3.1x |
+| 512×512 | Histogram equalization | 1.5 ms | 0.1 ms | 13x |
+| 1024×1024 | Gaussian σ=4 | 47 ms | 12 ms | 3.9x |
+| 1024×1024 | Gaussian σ=64 (lighting removal) | 65 ms | 259 ms | 0.25x |
+| 1024×1024 | Sobel | 15 ms | 4.7 ms | 3.1x |
+| 1024×1024 | Histogram equalization | 5.7 ms | 0.7 ms | 8.7x |
 
-The results are the same; the speed is not. OpenCV is written in C++ and optimized with SIMD processor instructions; this project is readable NumPy code.
+Ratio = this project's time / OpenCV's time; below 1 means this project is faster. The results are the same. OpenCV is written in C++ and optimized with SIMD processor instructions; this project is NumPy code. For a large sigma this project uses the FFT, whose cost does not grow with the kernel size, so there it is faster than OpenCV's direct sum. The gap that remains for a small sigma, Sobel and the histogram is NumPy's own limit (`np.bincount` alone takes 2.5 ms, for example); closing it would need C/SIMD code. See "How is the convolution fast?" below for an explanation of the speed-ups.
 
 ## How it works
 
@@ -649,7 +660,12 @@ The tool assumes that "light is high, dark is low", turns the brightness of the 
 
 **How is the light preview computed?** Lambert lighting is applied to every pixel: `brightness = max(0, n · L)`, where `n` is the surface normal read from the normal map and `L` is the light direction computed from the mouse position. The computation is done for all pixels with a single NumPy operation.
 
-**How is the convolution fast?** Pixels are not visited one by one. For each cell of the kernel, a shifted copy of the image is multiplied by that cell's weight and added up. The loop therefore runs over the kernel cells only (9 iterations for 3×3), and each iteration is a single NumPy operation. Because the Gaussian kernel is separable, it is applied in 1D to the rows first and then to the columns (2k operations instead of k²).
+**How is the convolution fast?** Pixels are not visited one by one. For each cell of the kernel, a shifted copy of the image is multiplied by that cell's weight and added up. The loop therefore runs over the kernel cells only (9 iterations for 3×3), and each iteration is a single NumPy operation. Because the Gaussian kernel is separable, it is applied in 1D to the rows first and then to the columns (2k operations instead of k²). On top of this, the following speed-ups are used (all hand-written NumPy; the result does not change, the difference is ~1e-13):
+
+- **Symmetric pair sum:** The Gaussian kernel is symmetric; two cells at the same distance from the center have the same weight. Their two shifted copies are added first and multiplied only once, which halves the number of multiplications. Intermediate results reuse the same buffer instead of allocating a new array at every step.
+- **FFT for a long kernel:** When the kernel is 31 or more long (about σ ≥ 5), the 1D convolution is done with `np.fft`: by the convolution theorem, convolution in the image is element-wise multiplication in the frequency domain. Its cost hardly depends on the kernel size; the σ=64 blur of lighting removal drops from ~2 s to ~65 ms. Because the FFT is circular, each padded row is transformed with an FFT length at least as long as the row, so the wrap-around only touches the discarded border and the kept part is exactly the ordinary convolution (tile mode included). The FFT length is the smallest length whose only prime factors are 2, 3 and 5, because the FFT is fastest for such lengths.
+- **Separable Sobel:** `SOBEL_X = [1, 2, 1]ᵀ × [−1, 0, 1]`, `SOBEL_Y = [1, 0, −1]ᵀ × [1, 2, 1]`. Each derivative is computed as one smoothing and one difference, from a single padded copy.
+- **Histogram:** Values are rounded only once; uint8 input is used as it is.
 
 **Definition of convolution.** The kernel is not flipped in the code; mathematically this is called correlation, and OpenCV's `filter2D` works the same way. The result is unchanged for the Gaussian and box kernels because they are symmetric. The Sobel kernels are written for this definition so that `gx = right − left` and `gy = top − bottom`.
 

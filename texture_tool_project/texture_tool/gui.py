@@ -33,7 +33,7 @@ from .__main__ import save_maps
 from .i18n import LANGUAGES, system_language, translate, translate_data
 from .maps import (ambient_occlusion, default_lighting_sigma, height_map_steps,
                    normal_map)
-from .operations import gaussian_kernel_1d, histogram, sobel
+from .operations import FFT_MIN_KERNEL, gaussian_kernel_1d, histogram, sobel
 from .preview import build_preview_data, compare, light_direction, shade
 
 PROJECT_FOLDER = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,14 +73,23 @@ def gradient_image(g):
 
 
 def blur_cost(sigma):
-    """Relative cost of a separable Gaussian blur: one multiply-add per kernel
-    cell, in two passes (rows and columns). The time of the whole pipeline is
-    dominated by these blurs, so this is what the progress percentage counts."""
-    return 2 * len(gaussian_kernel_1d(sigma))
+    """Relative cost of a separable Gaussian blur, in two passes (rows and
+    columns). A short kernel is summed directly: one step per symmetric cell
+    pair (radius steps). A long kernel goes through the FFT, whose cost does not
+    depend on its length (FFT_PASS_COST, measured). The time of the whole
+    pipeline is dominated by these blurs, so this is what the progress
+    percentage counts."""
+    k = len(gaussian_kernel_1d(sigma))
+    per_pass = k // 2 if k < FFT_MIN_KERNEL else FFT_PASS_COST
+    return 2 * per_pass
+
+
+# Cost of one FFT pass, in the same unit (one direct pair step).
+FFT_PASS_COST = 10
 
 
 # Relative cost of the other stages, in the same unit as blur_cost (measured:
-# a sigma=12 blur, cost 146, takes about as long as building the preview data).
+# building the preview data takes about as long as 140 direct pair steps).
 FIXED_COSTS = {"gray": 10, "equalize": 10, "normal": 56, "sobel": 20, "preview": 140}
 
 
